@@ -20,7 +20,7 @@ services:
     ports:
       - "6379:6379"
   backend:
-    build: ./backend
+    build: ./backend-rust
     ports:
       - "8000:8000"
     environment:
@@ -36,8 +36,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-    volumes:
-      - ./backend:/app
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
