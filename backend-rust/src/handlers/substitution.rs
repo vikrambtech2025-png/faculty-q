@@ -108,16 +108,16 @@ pub async fn create(
     Ok(Json(json!({"id": id, "status": "Pending"})))
 }
 
-pub async fn approve(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
-    auth.require_role("admin").ok();
+pub async fn approve(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     sqlx::query("UPDATE substitutions SET status = 'Approved', approved_by = ?, updated_at = ? WHERE id = ?")
         .bind(&auth.user.id).bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
-    Json(json!({"id": id, "status": "Approved"}))
+    Ok(Json(json!({"id": id, "status": "Approved"})))
 }
 
-pub async fn reject(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
-    auth.require_role("admin").ok();
+pub async fn reject(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     sqlx::query("UPDATE substitutions SET status = 'Rejected', updated_at = ? WHERE id = ?")
         .bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
-    Json(json!({"id": id, "status": "Rejected"}))
+    Ok(Json(json!({"id": id, "status": "Rejected"})))
 }

@@ -310,27 +310,29 @@ pub async fn upload(
 }
 
 pub async fn approve(
-    _auth: AuthUser,
+    auth: AuthUser,
     State(pool): State<SqlitePool>,
     Path(id): Path<String>,
-) -> StatusCode {
+) -> Result<StatusCode, StatusCode> {
+    auth.require_role("admin")?;
     let result = sqlx::query("UPDATE timetables SET is_approved = 1 WHERE id = ?")
         .bind(&id).execute(&pool).await;
     match result {
-        Ok(r) if r.rows_affected() > 0 => StatusCode::OK,
-        _ => StatusCode::NOT_FOUND,
+        Ok(r) if r.rows_affected() > 0 => Ok(StatusCode::OK),
+        _ => Err(StatusCode::NOT_FOUND),
     }
 }
 
 pub async fn deactivate(
-    _auth: AuthUser,
+    auth: AuthUser,
     State(pool): State<SqlitePool>,
     Path(id): Path<String>,
-) -> StatusCode {
+) -> Result<StatusCode, StatusCode> {
+    auth.require_role("faculty")?;
     let result = sqlx::query("UPDATE timetables SET is_active = 0 WHERE id = ?")
         .bind(&id).execute(&pool).await;
     match result {
-        Ok(r) if r.rows_affected() > 0 => StatusCode::OK,
-        _ => StatusCode::NOT_FOUND,
+        Ok(r) if r.rows_affected() > 0 => Ok(StatusCode::OK),
+        _ => Err(StatusCode::NOT_FOUND),
     }
 }

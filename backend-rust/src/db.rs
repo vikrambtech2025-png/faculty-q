@@ -7,8 +7,13 @@ pub async fn create_pool() -> Result<DbPool, sqlx::Error> {
     use sqlx::sqlite::SqliteConnectOptions;
     use std::str::FromStr;
 
-    let database_url = env::var("DATABASE_URL")
+    let mut database_url = env::var("DATABASE_URL")
         .unwrap_or_else(|_| "sqlite://facultyq.db".to_string());
+
+    // Accept SQLAlchemy-style relative URLs (sqlite:///./db.sqlite) from shared .env files.
+    if database_url.starts_with("sqlite:///./") {
+        database_url = format!("sqlite://{}", &database_url["sqlite:///".len()..]);
+    }
 
     let options = SqliteConnectOptions::from_str(&database_url)?
         .create_if_missing(true);

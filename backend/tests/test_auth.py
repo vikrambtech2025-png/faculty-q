@@ -12,6 +12,15 @@ def test_me(client, admin_token):
     assert r.status_code == 200
     assert r.json()["email"] == "admin@facultyq.com"
 
+def test_setup_refuses_second_admin(client):
+    """Setup must not allow creating another admin once one exists."""
+    r = client.post("/api/auth/setup", json={
+        "email": "another@facultyq.com", "password": "secret123",
+        "first_name": "Another", "last_name": "Admin",
+    })
+    assert r.status_code == 403
+
+
 def test_unauthorized_access(client):
     r = client.get("/api/admin/dashboard")
     assert r.status_code == 401

@@ -5,8 +5,37 @@ from app.core.security import hash_password, verify_password, create_access_toke
 from app.core.deps import get_current_user
 from app.models.user import User, Role
 from app.schemas.auth import LoginRequest, TokenResponse, UserResponse, RefreshRequest
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+class SetupRequest(BaseModel):
+    email: str
+    password: str
+    first_name: str = "Admin"
+    last_name: str = "User"
+
+
+@router.post("/setup")
+def setup(req: SetupRequest, db: Session = Depends(get_db)):
+    """Create the first admin. Refuses to run once an admin already exists."""
+    admin_role = db.query(Role).filter(Role.name == "admin").first()
+    if not admin_role:
+        raise HTTPException(400, "Admin role missing - run seed.py first")
+    existing = db.query(User).join(User.roles).filter(Role.name == "admin").first()
+    if existing:
+        raise HTTPException(403, "Admin already set up")
+    user = User(
+        email=req.email, password_hash=hash_password(req.password),
+        first_name=req.first_name, last_name=req.last_name,
+        is_active=True, is_verified=True,
+    )
+    user.roles.append(admin_role)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {"id": str(user.id), "email": user.email}
 
 @router.post("/login", response_model=TokenResponse)
 def login(req: LoginRequest, db: Session = Depends(get_db)):

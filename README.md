@@ -39,12 +39,15 @@ flutter run -d chrome          # web
 flutter run -d <device_id>     # mobile
 ```
 
-## Demo Credentials
-| Role | Email | Password |
-|---|---|---|
-| Admin | admin@facultyq.com | admin123 |
-| Faculty | faculty1@facultyq.com | faculty123 |
-| Student | student1@facultyq.com | student123 |
+## First Admin (no demo users are seeded)
+1. Seed structure only: `cd backend && python seed.py`
+2. Create the admin once: `POST /api/auth/setup` with
+   `{"email":"admin@yourcollege.edu","password":"<strong-password>","first_name":"Admin","last_name":"User"}`
+   (both backends refuse a second admin).
+3. Log in as admin, then create faculty and student accounts from the Admin panel or
+   `POST /api/admin/faculty` / `POST /api/admin/students`.
+4. Upload a timetable CSV before assigning substitutions or creating assignments —
+   those flows use real subject/class/period IDs from the timetable.
 
 ## API Docs
 Open http://localhost:8000/docs after starting the backend.

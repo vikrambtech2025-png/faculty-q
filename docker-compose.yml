@@ -1,20 +1,5 @@
 version: "3.9"
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: facultyq
-      POSTGRES_PASSWORD: facultyq
-      POSTGRES_DB: facultyq
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U facultyq"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
   redis:
     image: redis:7-alpine
     ports:
@@ -23,17 +8,19 @@ services:
     build: ./backend-rust
     ports:
       - "8000:8000"
+    volumes:
+      # SQLite is the database engine used by the Rust backend (see src/db.rs).
+      - fqdata:/data
     environment:
-      DATABASE_URL: postgresql://facultyq:facultyq@postgres:5432/facultyq
+      DATABASE_URL: sqlite:///data/facultyq.db
       REDIS_URL: redis://redis:6379/0
-      SECRET_KEY: change-me-in-production
+      # Required: generate with `openssl rand -hex 32` and pass via your shell/.env
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY before starting (openssl rand -hex 32)}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_started
     healthcheck:
@@ -43,4 +30,4 @@ services:
       retries: 3
       start_period: 10s
 volumes:
-  pgdata:
+  fqdata:
