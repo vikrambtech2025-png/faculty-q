@@ -52,6 +52,15 @@ flutter run -d <device_id>     # mobile
 ## API Docs
 Open http://localhost:8000/docs after starting the backend.
 
+## Timetable Period Timer
+The Timetable tab embeds the standalone Period Timer UI and behaviour:
+- Day chips (Mon-Sat) with editable period rows: name, AM/PM start/end time, subject and faculty
+- Bottom buttons **Edit Periods** (Save & Schedule / Cancel) and **Schedule Alarms**; local edits persist on-device, **Sync from server** re-imports the uploaded timetable
+- Weekly **buzzer** alarm at every class start plus a buzzer reminder 5 minutes before; empty timetable slots are skipped
+- First-run dialog requests exact-alarm access and asks you to disable battery optimization; alarms are local and work offline
+
+Use the AppBar **Week view** toggle to switch back to the original six-day timetable grid.
+
 ## Phase 1 (Foundation) — Complete
 - JWT auth with 3 roles (admin/faculty/student)
 - All 22 DB tables with proper relationships

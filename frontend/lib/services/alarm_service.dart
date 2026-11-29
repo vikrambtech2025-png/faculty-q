@@ -2,6 +2,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter_timezone/flutter_timezone.dart';
+import '../models/period_timer_schedule.dart';
 
 class AlarmService {
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
@@ -140,6 +141,92 @@ class AlarmService {
               ),
               iOS: const DarwinNotificationDetails(),
             ),
+            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          );
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  /// Schedule the Period Timer feature's alarms exactly like the standalone
+  /// Period Timer app: a buzzer at every period start plus a 5-minute buzzer
+  /// reminder. Both are exact, repeating weekly, and work fully offline.
+  /// A day that has its own class time keeps that time instead of the global
+  /// period time.
+  Future<int> scheduleTimerSchedule(Schedule schedule) async {
+    await init();
+    await _plugin.cancelAll();
+    int count = 0;
+
+    for (var dayIndex = 0; dayIndex < timerDays.length; dayIndex++) {
+      final day = timerDays[dayIndex];
+      final weekday = dayIndex + 1; // DateTime.monday == 1
+      final entries = schedule.timetable[day] ?? [];
+
+      for (var i = 0; i < schedule.periods.length; i++) {
+        final pt = schedule.periods[i];
+        final entry = (i < entries.length) ? entries[i] : null;
+        final time = (entry != null && entry.hasCustomTime) ? entry.time : pt.time;
+        final parts = time.split('-');
+        if (parts.length < 2) continue;
+        final hm = parts[0].trim().split(':');
+        if (hm.length != 2) continue;
+        final h = int.tryParse(hm[0]);
+        final m = int.tryParse(hm[1]);
+        if (h == null || m == null) continue;
+
+        final subject = (entry?.subject ?? '').trim();
+        // Faculty Q timetables contain empty slots; don't ring for a period
+        // that has no class scheduled on this day.
+        if (subject.isEmpty) continue;
+        final name = pt.name.isEmpty ? 'Period ${pt.period}' : pt.name;
+        final now = tz.TZDateTime.now(tz.local);
+        var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, h, m);
+        while (scheduled.weekday != weekday) {
+          scheduled = scheduled.add(const Duration(days: 1));
+        }
+        if (scheduled.isBefore(now)) {
+          scheduled = scheduled.add(const Duration(days: 7));
+        }
+
+        final id = (day.hashCode * 31 + pt.period) & 0x7fffffff;
+        final details = NotificationDetails(
+          android: AndroidNotificationDetails(
+            'period-alarms-v4',
+            'Period Alarms',
+            channelDescription: 'Buzzer alarms for period starts',
+            importance: Importance.max,
+            priority: Priority.high,
+            sound: RawResourceAndroidNotificationSound('buzzer'),
+            playSound: true,
+            enableVibration: true,
+            fullScreenIntent: false,
+          ),
+          iOS: const DarwinNotificationDetails(sound: 'buzzer.wav'),
+        );
+
+        await _plugin.zonedSchedule(
+          id,
+          'Period ${pt.period}: $name',
+          "$day - ${subject.isEmpty ? '' : subject} - $time",
+          scheduled,
+          details,
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        );
+        count++;
+
+        final before5 = scheduled.subtract(const Duration(minutes: 5));
+        if (before5.isAfter(tz.TZDateTime.now(tz.local))) {
+          await _plugin.zonedSchedule(
+            id + 100000,
+            'Period ${pt.period}: $name',
+            'You have class in 5 min',
+            before5,
+            details,
             androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
             matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
           );
