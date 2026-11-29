@@ -10,6 +10,8 @@ Base.metadata.create_all(bind=engine)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from app.core.config import settings
+    if not settings.SECRET_KEY:
+        raise RuntimeError("SECRET_KEY environment variable must be set. Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\"")
     for w in settings.security_warnings:
         print(f"WARNING: {w}")
     start_scheduler()

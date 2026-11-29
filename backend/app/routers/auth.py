@@ -30,7 +30,12 @@ def refresh(req: RefreshRequest, db: Session = Depends(get_db)):
     payload = decode_token(req.refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
-    user = db.query(User).filter(User.id == payload.get("sub")).first()
+    from uuid import UUID as PyUUID
+    try:
+        uid = PyUUID(payload.get("sub"))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    user = db.query(User).filter(User.id == uid).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     roles = [r.name for r in user.roles]

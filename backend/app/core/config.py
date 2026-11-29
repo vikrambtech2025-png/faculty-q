@@ -4,17 +4,17 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     DATABASE_URL: str = os.getenv("DATABASE_URL", "sqlite:///./facultyq.db")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "dev-secret-key-change-in-production")
+    SECRET_KEY: str = os.getenv("SECRET_KEY", "")
 
     @property
     def is_production_ready(self) -> bool:
-        return self.SECRET_KEY != "dev-secret-key-change-in-production" and self.SMTP_HOST != ""
+        return bool(self.SECRET_KEY) and self.SMTP_HOST != ""
 
     @property
     def security_warnings(self) -> list:
         warnings = []
-        if self.SECRET_KEY == "dev-secret-key-change-in-production":
-            warnings.append("SECRET_KEY is using default value - change in production!")
+        if not self.SECRET_KEY:
+            warnings.append("SECRET_KEY is not set - set it before running in production!")
         if not self.SMTP_HOST:
             warnings.append("SMTP not configured - email notifications disabled")
         return warnings

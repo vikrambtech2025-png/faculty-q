@@ -62,6 +62,26 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                        onPressed: _loading ? null : () { _emailCtrl.text = 'faculty1@facultyq.com'; _passCtrl.text = 'faculty123'; _login(); },
+                        child: const Text('Login as Faculty'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                        onPressed: _loading ? null : () { _emailCtrl.text = 'student1@facultyq.com'; _passCtrl.text = 'student123'; _login(); },
+                        child: const Text('Login as Student'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
               ],
             ),
           ),
