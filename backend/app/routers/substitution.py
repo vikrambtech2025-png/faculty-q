@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_role
 from app.models.substitution import Substitution
-from app.models.timetable import TimetableEntry
+from app.models.timetable import Timetable, TimetableEntry
 from app.models.faculty import FacultyProfile, FacultyAvailability
 from pydantic import BaseModel
 from typing import Optional
@@ -18,16 +18,44 @@ class CreateSubstitution(BaseModel):
     substitution_date: str
     reason: Optional[str] = None
 
+DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+
+@router.get("/entries")
+def substitution_entries(user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Timetable entries belonging to the current faculty, for choosing a period to cover."""
+    from app.models.faculty import FacultyProfile
+    fp = db.query(FacultyProfile).filter(FacultyProfile.user_id == user.id).first()
+    if not fp:
+        return []
+    rows = db.query(TimetableEntry).join(Timetable).filter(
+        Timetable.faculty_id == fp.id, Timetable.is_active == True  # noqa: E712
+    ).order_by(TimetableEntry.day_of_week, TimetableEntry.period_number).all()
+    return [{
+        "id": str(e.id),
+        "day": e.day_of_week,
+        "period": e.period_number,
+        "start": e.start_time,
+        "end": e.end_time,
+        "label": (f"{DAY_NAMES[e.day_of_week]} P{e.period_number} "
+                  f"{e.start_time}-{e.end_time} | {e.timetable.subject.name} | "
+                  f"{e.timetable.class_.name}-{e.timetable.section.name}"),
+    } for e in rows]
+
+
 @router.get("/available-faculty")
 def available_faculty(day: int, period: int, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    # Faculty free during this day/period
-    busy_ids = db.query(FacultyProfile.id).join(TimetableEntry.timetable).filter(
+    # Faculty free during this day/period (Monday=0, matching DAY_MAP on upload)
+    busy_ids = db.query(Timetable.faculty_id).join(
+        TimetableEntry, TimetableEntry.timetable_id == Timetable.id
+    ).filter(
+        Timetable.is_active == True,  # noqa: E712
         TimetableEntry.day_of_week == day,
         TimetableEntry.period_number == period,
     ).all()
-    busy_set = {str(b[0]) for b in busy_ids}
-    all_faculty = db.query(FacultyProfile).all()
-    available = [f for f in all_faculty if str(f.id) not in busy_set]
+    busy_set = {b[0] for b in busy_ids}
+    all_faculty = db.query(FacultyProfile).filter(FacultyProfile.is_available == True).all()  # noqa: E712
+    available = [f for f in all_faculty if f.id not in busy_set]
     return [{"id": str(f.id), "name": f.user.first_name + " " + f.user.last_name,
              "department": f.department.name, "designation": f.designation} for f in available]
 
@@ -35,21 +63,37 @@ def available_faculty(day: int, period: int, user=Depends(get_current_user), db:
 def create_substitution(req: CreateSubstitution, user=Depends(require_role("faculty", "admin")),
                        db: Session = Depends(get_db)):
     from uuid import UUID as PyUUID
-    entry = db.query(TimetableEntry).filter(TimetableEntry.id == PyUUID(req.timetable_entry_id)).first()
+    from datetime import datetime as dt, timedelta
+    try:
+        entry_id = PyUUID(req.timetable_entry_id)
+        substitute_id = PyUUID(req.substitute_faculty_id)
+    except (ValueError, AttributeError):
+        raise HTTPException(400, "Invalid entry or faculty id")
+    try:
+        sub_date = (dt.fromisoformat(req.substitution_date.replace('Z', '+00:00'))
+                    .replace(tzinfo=None) if 'T' in req.substitution_date
+                    else dt.strptime(req.substitution_date, '%Y-%m-%d'))
+    except (ValueError, AttributeError, TypeError):
+        raise HTTPException(400, "Invalid substitution_date")
+    entry = db.query(TimetableEntry).filter(TimetableEntry.id == entry_id).first()
     if not entry:
         raise HTTPException(404, "Timetable entry not found")
-    # Prevent duplicate substitution for same entry+date
+    if not db.query(FacultyProfile).filter(FacultyProfile.id == substitute_id).first():
+        raise HTTPException(400, "Substitute faculty not found")
+    # Prevent duplicate substitution for the same entry on the same calendar day
+    next_day = sub_date + timedelta(days=1)
     existing = db.query(Substitution).filter(
-        Substitution.timetable_entry_id == PyUUID(req.timetable_entry_id),
-        Substitution.substitution_date == req.substitution_date,
+        Substitution.timetable_entry_id == entry_id,
+        Substitution.substitution_date >= sub_date.replace(hour=0, minute=0, second=0, microsecond=0),
+        Substitution.substitution_date < next_day.replace(hour=0, minute=0, second=0, microsecond=0),
     ).first()
     if existing:
         raise HTTPException(400, "Substitution already exists for this period")
     sub = Substitution(
-        timetable_entry_id=PyUUID(req.timetable_entry_id),
-        original_faculty_id=PyUUID(str(entry.timetable.faculty_id)),
-        substitute_faculty_id=PyUUID(req.substitute_faculty_id),
-        substitution_date=req.substitution_date,
+        timetable_entry_id=entry_id,
+        original_faculty_id=entry.timetable.faculty_id,
+        substitute_faculty_id=substitute_id,
+        substitution_date=sub_date,
         reason=req.reason,
         requested_by=user.id,
     )

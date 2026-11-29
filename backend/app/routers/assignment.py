@@ -18,21 +18,69 @@ class CreateAssignment(BaseModel):
     deadline: str
     attachments: Optional[str] = None
 
+def _parse_deadline(value: str):
+    from datetime import datetime as dt
+    try:
+        if 'T' in value:
+            return dt.fromisoformat(value.replace('Z', '+00:00')).replace(tzinfo=None)
+        for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M'):
+            try:
+                return dt.strptime(value, fmt)
+            except ValueError:
+                continue
+        raise ValueError('unsupported format')
+    except (ValueError, TypeError):
+        raise HTTPException(400, "Deadline must be YYYY-MM-DD HH:MM:SS or an ISO timestamp")
+
+
+@router.get("/options")
+def assignment_options(user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Subjects/classes the current faculty actually teaches (all for admin)."""
+    from app.models.academic import Subject, Class
+    from app.models.faculty import FacultyProfile
+    from app.models.timetable import Timetable
+
+    fp = db.query(FacultyProfile).filter(FacultyProfile.user_id == user.id).first()
+    if fp:
+        rows = db.query(Timetable).filter(
+            Timetable.faculty_id == fp.id, Timetable.is_active == True  # noqa: E712
+        ).all()
+        subject_ids = {t.subject_id for t in rows}
+        class_ids = {t.class_id for t in rows}
+        subjects = db.query(Subject).filter(Subject.id.in_(subject_ids)).all() if subject_ids else []
+        classes = db.query(Class).filter(Class.id.in_(class_ids)).all() if class_ids else []
+    else:
+        subjects = db.query(Subject).all()
+        classes = db.query(Class).all()
+    return {
+        "subjects": [{"id": str(s.id), "name": s.name, "code": s.code} for s in subjects],
+        "classes": [{"id": str(c.id), "name": c.name} for c in classes],
+    }
+
+
 @router.post("")
 def create_assignment(req: CreateAssignment, user=Depends(require_role("faculty", "admin")),
                      db: Session = Depends(get_db)):
     from app.models.faculty import FacultyProfile
+    from app.models.academic import Subject, Class
     fp = db.query(FacultyProfile).filter(FacultyProfile.user_id == user.id).first()
     if not fp:
         raise HTTPException(400, "Faculty profile not found")
     from uuid import UUID as PyUUID
-    from datetime import datetime as dt
-    deadline = dt.fromisoformat(req.deadline.replace('Z', '+00:00')).replace(tzinfo=None) if 'T' in req.deadline else dt.strptime(req.deadline, '%Y-%m-%d %H:%M:%S')
+    try:
+        subject_id, class_id = PyUUID(req.subject_id), PyUUID(req.class_id)
+        section_id = PyUUID(req.section_id) if req.section_id else None
+    except (ValueError, AttributeError):
+        raise HTTPException(400, "Invalid subject or class id")
+    if not db.query(Subject).filter(Subject.id == subject_id).first():
+        raise HTTPException(400, "Subject not found")
+    if not db.query(Class).filter(Class.id == class_id).first():
+        raise HTTPException(400, "Class not found")
+    deadline = _parse_deadline(req.deadline)
     a = Assignment(
         title=req.title, description=req.description,
-        subject_id=PyUUID(req.subject_id),
-        class_id=PyUUID(req.class_id),
-        section_id=PyUUID(req.section_id) if req.section_id else None,
+        subject_id=subject_id, class_id=class_id,
+        section_id=section_id,
         faculty_id=fp.id,
         deadline=deadline, attachments=req.attachments,
     )
@@ -131,7 +179,7 @@ def update_assignment(aid: str, req: CreateAssignment, user=Depends(require_role
         raise HTTPException(404, "Not found")
     a.title = req.title
     a.description = req.description
-    a.deadline = req.deadline
+    a.deadline = _parse_deadline(req.deadline)
     a.attachments = req.attachments
     db.commit()
     return {"id": str(a.id), "title": a.title}
@@ -154,10 +202,18 @@ def create_project(req: CreateAssignment, user=Depends(require_role("faculty", "
     if not fp:
         raise HTTPException(400, "Faculty profile not found")
     from uuid import UUID as PyUUID
-    from datetime import datetime as dt
-    deadline = dt.fromisoformat(req.deadline.replace('Z', '+00:00')).replace(tzinfo=None) if 'T' in req.deadline else dt.strptime(req.deadline, '%Y-%m-%d %H:%M:%S')
-    p = Project(title=req.title, description=req.description, subject_id=PyUUID(req.subject_id),
-                class_id=PyUUID(req.class_id), faculty_id=fp.id, deadline=deadline, attachments=req.attachments)
+    from app.models.academic import Subject, Class
+    try:
+        subject_id, class_id = PyUUID(req.subject_id), PyUUID(req.class_id)
+    except (ValueError, AttributeError):
+        raise HTTPException(400, "Invalid subject or class id")
+    if not db.query(Subject).filter(Subject.id == subject_id).first():
+        raise HTTPException(400, "Subject not found")
+    if not db.query(Class).filter(Class.id == class_id).first():
+        raise HTTPException(400, "Class not found")
+    deadline = _parse_deadline(req.deadline)
+    p = Project(title=req.title, description=req.description, subject_id=subject_id,
+                class_id=class_id, faculty_id=fp.id, deadline=deadline, attachments=req.attachments)
     db.add(p)
     db.commit()
     db.refresh(p)

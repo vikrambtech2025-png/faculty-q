@@ -16,9 +16,9 @@ def check_upcoming_classes():
     db: Session = SessionLocal()
     try:
         now = datetime.utcnow()
-        target_start = now + timedelta(minutes=4)
+        target_start = now + timedelta(minutes=5)
         target_time_str = target_start.strftime("%H:%M")
-        target_day = target_start.weekday() - 1  # Monday=0
+        target_day = target_start.weekday()  # stored Monday=0 (see DAY_MAP)
 
         entries = db.query(TimetableEntry).join(Timetable).filter(
             Timetable.is_active == True,
@@ -58,12 +58,13 @@ def check_assignment_deadlines():
                     ).all()
                     for sp in students:
                         idempotency_key = f"deadline_{a.id}_{sp.id}_{hours_before}h"
-                        # Check duplicate
+                        # Each lead time (24h/12h/1h) is a distinct reminder.
+                        ntype = f"assignment_deadline_{hours_before}h"
                         from app.models.notification import Notification
                         existing = db.query(Notification).filter(
                             Notification.user_id == sp.user_id,
                             Notification.reference_id == a.id,
-                            Notification.notification_type == "assignment_deadline",
+                            Notification.notification_type == ntype,
                         ).first()
                         if existing:
                             continue
@@ -76,7 +77,7 @@ def check_assignment_deadlines():
                             f"Status: Pending"
                         )
                         from app.services.notification_service import create_notification
-                        create_notification(db, sp.user_id, title, message, "assignment_deadline",
+                        create_notification(db, sp.user_id, title, message, ntype,
                                             reference_id=a.id, idempotency_key=idempotency_key)
                         logger.info("Sent deadline reminder for %s to %s", a.title, sp.user.email)
     except Exception as e:

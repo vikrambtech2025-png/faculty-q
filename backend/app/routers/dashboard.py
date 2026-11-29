@@ -17,7 +17,7 @@ def faculty_dashboard(user=Depends(require_role("faculty")), db: Session = Depen
     if not fp:
         return {"error": "No faculty profile"}
     today = datetime.utcnow().date()
-    day_of_week = today.weekday() - 1
+    day_of_week = today.weekday()  # stored Monday=0 (see DAY_MAP in timetable.py)
     today_entries = db.query(TimetableEntry).join(Timetable).filter(
         Timetable.faculty_id == fp.id, Timetable.is_active == True,
         TimetableEntry.day_of_week == day_of_week,
@@ -45,7 +45,7 @@ def student_dashboard(user=Depends(require_role("student")), db: Session = Depen
     if not sp:
         return {"error": "No student profile"}
     today = datetime.utcnow().date()
-    day_of_week = today.weekday() - 1
+    day_of_week = today.weekday()  # stored Monday=0 (see DAY_MAP in timetable.py)
     entries = db.query(TimetableEntry).join(Timetable).filter(
         Timetable.class_id == sp.class_id, Timetable.section_id == sp.section_id,
         Timetable.is_active == True, TimetableEntry.day_of_week == day_of_week,

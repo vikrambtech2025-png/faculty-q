@@ -138,6 +138,12 @@ class ApiService {
     if (res.statusCode != 200 && res.statusCode != 201) throw Exception('Failed: ${res.body}');
   }
 
+  Future<Map<String, dynamic>> getAssignmentOptions() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/assignments/options'), headers: _headers);
+    if (res.statusCode == 200) return jsonDecode(res.body);
+    throw Exception('Failed: ${res.body}');
+  }
+
   Future<Map<String, dynamic>> getNotificationPrefs() async {
     final res = await http.get(Uri.parse('$baseUrl/api/notifications/preferences'), headers: _headers);
     if (res.statusCode == 200) return jsonDecode(res.body);
@@ -169,6 +175,12 @@ class ApiService {
     final res = await http.get(Uri.parse('$baseUrl/api/substitutions/available-faculty?day=$day&period=$period'), headers: _headers);
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception('Failed');
+  }
+
+  Future<List<dynamic>> getTimetableEntries() async {
+    final res = await http.get(Uri.parse('$baseUrl/api/substitutions/entries'), headers: _headers);
+    if (res.statusCode == 200) return jsonDecode(res.body);
+    throw Exception('Failed: ${res.body}');
   }
 
   Future<void> createSubstitution(Map<String, dynamic> data) async {

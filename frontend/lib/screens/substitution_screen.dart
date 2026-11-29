@@ -12,8 +12,10 @@ class SubstitutionScreen extends StatefulWidget {
 class _SubstitutionScreenState extends State<SubstitutionScreen> {
   List<dynamic> substitutions = [];
   List<dynamic> availableFaculty = [];
+  List<dynamic> entries = [];
   bool loading = true;
   String error = '';
+  String? selectedEntryId;
   int selectedDay = 0;
   int selectedPeriod = 1;
 
@@ -22,24 +24,56 @@ class _SubstitutionScreenState extends State<SubstitutionScreen> {
 
   Future<void> _load() async {
     try {
+      entries = await widget.api.getTimetableEntries();
+      if (selectedEntryId == null && entries.isNotEmpty) {
+        selectedEntryId = entries.first['id'].toString();
+        selectedDay = entries.first['day'] ?? 0;
+        selectedPeriod = entries.first['period'] ?? 1;
+      }
       substitutions = await widget.api.getSubstitutions();
       availableFaculty = await widget.api.getAvailableFaculty(selectedDay, selectedPeriod);
     } catch (e) { error = e.toString(); }
     setState(() => loading = false);
   }
 
+  void _onEntryChanged(String? id) {
+    final chosen = entries.firstWhere((e) => e['id'].toString() == id, orElse: () => null);
+    setState(() {
+      selectedEntryId = id;
+      selectedDay = chosen?['day'] ?? 0;
+      selectedPeriod = chosen?['period'] ?? 1;
+      loading = true;
+      error = '';
+    });
+    _load();
+  }
+
   Future<void> _assignSubstitute(String facultyId) async {
-    // Need timetable_entry_id - for demo, use first available
+    if (selectedEntryId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a class period first.')),
+      );
+      return;
+    }
+    // Next future date matching the selected weekday (Dart weekday: Mon=1).
+    var daysUntil = (selectedDay - DateTime.now().weekday + 1) % 7;
+    if (daysUntil == 0) daysUntil = 7;
+    final date = DateTime.now().add(Duration(days: daysUntil)).toString().substring(0, 10);
     try {
       await widget.api.createSubstitution({
-        'timetable_entry_id': '00000000-0000-0000-0000-000000000000',
+        'timetable_entry_id': selectedEntryId,
         'substitute_faculty_id': facultyId,
-        'substitution_date': DateTime.now().toIso8601String(),
+        'substitution_date': date,
         'reason': 'Faculty unavailable',
       });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Substitution requested for admin approval.')),
+        );
+      }
       _load();
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -66,29 +100,24 @@ class _SubstitutionScreenState extends State<SubstitutionScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Available Faculty', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const Text('Class Period to Cover', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: DropdownButton<int>(
-                              value: selectedDay,
-                              isExpanded: true,
-                              items: List.generate(6, (i) => DropdownMenuItem(value: i, child: Text(['Mon','Tue','Wed','Thu','Fri','Sat'][i]))),
-                              onChanged: (v) { setState(() => selectedDay = v!); _load(); },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButton<int>(
-                              value: selectedPeriod,
-                              isExpanded: true,
-                              items: List.generate(7, (i) => DropdownMenuItem(value: i + 1, child: Text('Period ${i + 1}'))),
-                              onChanged: (v) { setState(() => selectedPeriod = v!); _load(); },
-                            ),
-                          ),
-                        ],
+                      DropdownButtonFormField<String>(
+                        value: selectedEntryId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Your class', border: OutlineInputBorder()),
+                        items: [for (final e in entries)
+                          DropdownMenuItem<String>(value: e['id'].toString(), child: Text(e['label'] ?? ''))],
+                        onChanged: _onEntryChanged,
                       ),
+                      if (entries.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text('No timetable entries found. Upload a timetable first.',
+                              style: TextStyle(color: Colors.orange)),
+                        ),
+                      const SizedBox(height: 16),
+                      const Text('Available Faculty', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       if (availableFaculty.isEmpty)
                         const Text('No available faculty', style: TextStyle(color: Colors.grey))
