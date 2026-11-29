@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
@@ -75,7 +76,7 @@ class _AssignmentsScreenState extends State<AssignmentsScreen> {
                                     : Text(status, style: TextStyle(color: _statusColor(status), fontWeight: FontWeight.bold)))
                                 : Text(status, style: TextStyle(color: _statusColor(status))),
                           ),
-                        );
+                        ).animate().fadeIn(delay: (100 * i).ms).slideX(begin: 0.1);
                       },
                     ),
       floatingActionButton: (widget.role == 'faculty' || widget.role == 'admin')

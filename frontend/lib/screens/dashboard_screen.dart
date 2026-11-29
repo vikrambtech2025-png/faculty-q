@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import '../services/api_service.dart';
 import 'notifications_screen.dart';
 import 'timetable_screen.dart';
@@ -117,12 +118,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final d = data!;
     if (widget.role == 'admin') {
       return [
-        _statCard('Total Faculty', '${d['total_faculty']}', Icons.people),
-        _statCard('Total Students', '${d['total_students']}', Icons.school),
-        _statCard('Total Users', '${d['total_users']}', Icons.person),
-        _statCard('Active Timetables', '${d['active_timetables']}', Icons.calendar_today),
-        _statCard('Total Assignments', '${d['total_assignments']}', Icons.assignment),
-        _statCard('Pending Substitutions', '${d['pending_substitutions']}', Icons.swap_horiz),
+        _statCard('Total Faculty', '${d['total_faculty']}', Icons.people, index: 0),
+        _statCard('Total Students', '${d['total_students']}', Icons.school, index: 1),
+        _statCard('Total Users', '${d['total_users']}', Icons.person, index: 2),
+        _statCard('Active Timetables', '${d['active_timetables']}', Icons.calendar_today, index: 3),
+        _statCard('Total Assignments', '${d['total_assignments']}', Icons.assignment, index: 4),
+        _statCard('Pending Substitutions', '${d['pending_substitutions']}', Icons.swap_horiz, index: 5),
       ];
     } else if (widget.role == 'faculty') {
       return [
@@ -163,7 +164,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Widget _statCard(String label, String value, IconData icon) {
+  Widget _statCard(String label, String value, IconData icon, {int index = 0}) {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
@@ -171,6 +172,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: Text(label),
         trailing: Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1E3A5F))),
       ),
-    );
+    ).animate().fadeIn(delay: (100 * index).ms).slideX(begin: 0.1);
   }
 }

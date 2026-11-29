@@ -43,7 +43,9 @@ def timetable_history(user=Depends(get_current_user), db: Session = Depends(get_
 @router.get("/today")
 def today_timetable(user=Depends(get_current_user), db: Session = Depends(get_db)):
     today = datetime.utcnow().date()
-    day_of_week = today.weekday() - 1
+    # Python weekday(): Monday=0..Sunday=6. DB day_of_week uses the same mapping
+    # (see DAY_MAP and the Flutter dayToWeekday table), so no offset is needed.
+    day_of_week = today.weekday()
     entries = db.query(TimetableEntry).join(Timetable).filter(
         Timetable.is_active == True,
         TimetableEntry.day_of_week == day_of_week,

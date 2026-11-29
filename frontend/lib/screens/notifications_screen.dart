@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
@@ -75,7 +76,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       subtitle: Text(n['message'] ?? '', maxLines: 2, overflow: TextOverflow.ellipsis),
                       trailing: Text(n['created_at']?.toString().substring(0, 16) ?? '', style: const TextStyle(fontSize: 10, color: Colors.grey)),
                       onTap: () => _markRead(n['id']),
-                    );
+                    ).animate().fadeIn(delay: (50 * i).ms).slideX(begin: 0.05);
                   },
                 ),
     );

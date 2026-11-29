@@ -3,7 +3,11 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://192.168.31.88:8000';
+  // Override at build time: flutter build apk --dart-define=API_BASE_URL=https://api.yourcollege.edu
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://192.168.31.88:8000',
+  );
   String? _token;
 
   Future<void> loadToken() async {

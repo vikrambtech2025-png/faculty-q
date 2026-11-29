@@ -20,6 +20,18 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status": "ok"}))
 }
 
+#[cfg(test)]
+mod tests {
+    use crate::auth;
+
+    #[test]
+    fn test_password_hash_roundtrip() {
+        let hash = auth::hash_password("admin123").unwrap();
+        assert!(auth::verify_password("admin123", &hash));
+        assert!(!auth::verify_password("wrong-password", &hash));
+    }
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::registry()
