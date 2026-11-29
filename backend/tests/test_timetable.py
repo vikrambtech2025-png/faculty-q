@@ -13,7 +13,7 @@ def test_list_timetables(client, faculty_token):
     assert r.status_code == 200
 
 def test_upload_csv(client, faculty_token):
-    csv_content = "faculty_email,subject_code,class_name,section_name,day,period,start_time,end_time,classroom\nfaculty1@facultyq.com,DS,B.Tech CSE,A,Monday,1,09:00,09:45,101\n"
+    csv_content = "faculty_email,subject_code,class_name,section_name,day,period,start_time,end_time,classroom\nfaculty1@facultyq.com,DS,B.Tech CSE,A,Tuesday,2,09:45,10:35,102\n"
     files = {"file": ("test.csv", io.BytesIO(csv_content.encode()), "text/csv")}
     r = client.post("/api/timetables/upload", files=files, headers={"Authorization": f"Bearer {faculty_token}"})
     assert r.status_code == 200
@@ -21,7 +21,7 @@ def test_upload_csv(client, faculty_token):
     assert data["timetables_created"] >= 1
 
 def test_conflict_detection(client, faculty_token):
-    csv_content = "faculty_email,subject_code,class_name,section_name,day,period,start_time,end_time,classroom\nfaculty1@facultyq.com,DS,B.Tech CSE,A,Monday,1,10:00,10:45,101\n"
+    csv_content = "faculty_email,subject_code,class_name,section_name,day,period,start_time,end_time,classroom\nfaculty1@facultyq.com,DS,B.Tech CSE,A,Tuesday,2,10:00,10:45,102\n"
     files = {"file": ("conflict.csv", io.BytesIO(csv_content.encode()), "text/csv")}
     r = client.post("/api/timetables/upload", files=files, headers={"Authorization": f"Bearer {faculty_token}"})
     assert r.status_code == 200
