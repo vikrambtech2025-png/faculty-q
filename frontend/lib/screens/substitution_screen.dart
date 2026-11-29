@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import '../services/api_service.dart';
 
 class SubstitutionScreen extends StatefulWidget {
@@ -92,30 +93,38 @@ class _SubstitutionScreenState extends State<SubstitutionScreen> {
                       if (availableFaculty.isEmpty)
                         const Text('No available faculty', style: TextStyle(color: Colors.grey))
                       else
-                        ...availableFaculty.map((f) => Card(
-                              child: ListTile(
-                                leading: const Icon(Icons.person, color: Color(0xFF1E3A5F)),
-                                title: Text(f['name'] ?? ''),
-                                subtitle: Text('${f['department'] ?? ''} | ${f['designation'] ?? ''}'),
-                                trailing: ElevatedButton(
-                                  onPressed: () => _assignSubstitute(f['id']),
-                                  child: const Text('Assign'),
-                                ),
+                        ...availableFaculty.asMap().entries.map((entry) {
+                          final i = entry.key;
+                          final f = entry.value;
+                          return Card(
+                            child: ListTile(
+                              leading: const Icon(Icons.person, color: Color(0xFF1E3A5F)),
+                              title: Text(f['name'] ?? ''),
+                              subtitle: Text('${f['department'] ?? ''} | ${f['designation'] ?? ''}'),
+                              trailing: ElevatedButton(
+                                onPressed: () => _assignSubstitute(f['id']),
+                                child: const Text('Assign'),
                               ),
-                            )),
+                            ),
+                          ).animate().fadeIn(delay: (80 * i).ms).slideX(begin: 0.08);
+                        }),
                       const SizedBox(height: 16),
                       const Text('Substitution History', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
                       if (substitutions.isEmpty)
                         const Text('No substitutions', style: TextStyle(color: Colors.grey))
                       else
-                        ...substitutions.map((s) => Card(
-                              child: ListTile(
-                                leading: CircleAvatar(backgroundColor: _statusColor(s['status'] ?? ''), child: Text((s['status'] ?? 'P')[0], style: const TextStyle(color: Colors.white))),
-                                title: Text('${s['original'] ?? ''} → ${s['substitute'] ?? ''}'),
-                                subtitle: Text('Status: ${s['status']} | ${s['date'] ?? ''}'),
-                              ),
-                            )),
+                        ...substitutions.asMap().entries.map((entry) {
+                          final i = entry.key;
+                          final s = entry.value;
+                          return Card(
+                            child: ListTile(
+                              leading: CircleAvatar(backgroundColor: _statusColor(s['status'] ?? ''), child: Text((s['status'] ?? 'P')[0], style: const TextStyle(color: Colors.white))),
+                              title: Text('${s['original'] ?? ''} → ${s['substitute'] ?? ''}'),
+                              subtitle: Text('Status: ${s['status']} | ${s['date'] ?? ''}'),
+                            ),
+                          ).animate().fadeIn(delay: (80 * i).ms).slideX(begin: 0.08);
+                        }),
                     ],
                   ),
                 ),
