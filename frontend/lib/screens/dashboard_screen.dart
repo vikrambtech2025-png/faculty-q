@@ -29,8 +29,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _load();
   }
 
-  String get _role => widget.role;
-
   Future<void> _load() async {
     try {
       if (widget.role == 'admin') {

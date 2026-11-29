@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
 
 class NotificationsScreen extends StatefulWidget {

@@ -33,12 +33,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _quickLogin(String email, String password) {
-    _emailCtrl.text = email;
-    _passCtrl.text = password;
-    _login();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(

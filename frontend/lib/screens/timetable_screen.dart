@@ -46,25 +46,6 @@ class _TimetableScreenState extends State<TimetableScreen> {
     }
   }
 
-  void _openEditor() {
-    _editEntries = List.from(weekData['$_editingDay'] ?? []);
-    setState(() => _showEditor = true);
-  }
-
-  void _closeEditor() => setState(() => _showEditor = false);
-
-  void _saveEditor() {
-    weekData['$_editingDay'] = _editEntries;
-    setState(() => _showEditor = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Timetable updated. Tap "Schedule Alarms" to apply.')),
-    );
-  }
-
-  int _editingDay = 0;
-  List<dynamic> _editEntries = [];
-  bool _showEditor = false;
-
   static const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   @override

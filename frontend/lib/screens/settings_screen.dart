@@ -85,7 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('SMTP_HOST=smtp.gmail.com\nSMTP_PORT=587\nSMTP_USER=your@gmail.com\nSMTP_PASSWORD=your-app-password', style: TextStyle(fontFamily: 'monospace', fontSize: 12, color: Colors.grey)),
         ],
       ),
-    );
+    ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.02);
   }
 }
 
