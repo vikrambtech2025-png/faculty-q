@@ -9,18 +9,23 @@ Base.metadata.create_all(bind=engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from app.core.config import settings
+    for w in settings.security_warnings:
+        print(f"WARNING: {w}")
     start_scheduler()
     yield
     stop_scheduler()
 
 app = FastAPI(title="FACULTY Q API", version="1.0.0", docs_url="/docs", lifespan=lifespan)
 
+import os
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8080").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o.strip() for o in allowed_origins],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.include_router(auth.router)

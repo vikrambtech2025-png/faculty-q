@@ -9,6 +9,15 @@ class Settings(BaseSettings):
     @property
     def is_production_ready(self) -> bool:
         return self.SECRET_KEY != "dev-secret-key-change-in-production" and self.SMTP_HOST != ""
+
+    @property
+    def security_warnings(self) -> list:
+        warnings = []
+        if self.SECRET_KEY == "dev-secret-key-change-in-production":
+            warnings.append("SECRET_KEY is using default value - change in production!")
+        if not self.SMTP_HOST:
+            warnings.append("SMTP not configured - email notifications disabled")
+        return warnings
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
