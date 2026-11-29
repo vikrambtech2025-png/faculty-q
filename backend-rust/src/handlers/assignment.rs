@@ -37,17 +37,21 @@ pub async fn list(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
 }
 
 pub async fn create(
+    auth: crate::auth_middleware::AuthUser,
     State(pool): State<SqlitePool>,
     Json(body): Json<CreateAssignmentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
-    // Get faculty_id from... for now use a placeholder (needs auth context)
-    let faculty_id = "faculty1"; // TODO: get from auth token
+    let faculty_id: String = sqlx::query_scalar("SELECT id FROM faculty_profiles WHERE user_id = ?")
+        .bind(&auth.user.id).fetch_one(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let deadline = chrono::NaiveDateTime::parse_from_str(&body.deadline, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(&body.deadline, "%Y-%m-%d %H:%M:%S"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
     sqlx::query("INSERT INTO assignments (id, title, description, subject_id, class_id, section_id, faculty_id, deadline, attachments, is_cancelled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)")
         .bind(&id).bind(&body.title).bind(&body.description).bind(&body.subject_id)
-        .bind(&body.class_id).bind(&body.section_id).bind(faculty_id)
-        .bind(&body.deadline).bind(&body.attachments).bind(&now).bind(&now)
+        .bind(&body.class_id).bind(&body.section_id).bind(&faculty_id)
+        .bind(deadline.to_string()).bind(&body.attachments).bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
     Ok(Json(json!({"id": id, "title": body.title})))
 }
@@ -83,12 +87,18 @@ pub async fn delete(State(pool): State<SqlitePool>, Path(id): Path<String>) -> J
     Json(json!({"message": "Assignment cancelled"}))
 }
 
-pub async fn submit(State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
+pub async fn submit(
+    auth: crate::auth_middleware::AuthUser,
+    State(pool): State<SqlitePool>,
+    Path(id): Path<String>,
+) -> Json<serde_json::Value> {
     let sid = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
-    // student_id would come from auth context; placeholder
+    // Get student_id from authenticated user
+    let student_id: String = sqlx::query_scalar("SELECT id FROM student_profiles WHERE user_id = ?")
+        .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or_default();
     sqlx::query("INSERT INTO assignment_submissions (id, assignment_id, student_id, submitted_at, status) VALUES (?, ?, ?, ?, 'Submitted')")
-        .bind(&sid).bind(&id).bind("student1").bind(&now).execute(&pool).await.ok();
+        .bind(&sid).bind(&id).bind(&student_id).bind(&now).execute(&pool).await.ok();
     Json(json!({"id": sid, "status": "Submitted"}))
 }
 
@@ -127,14 +137,20 @@ pub async fn list_projects(State(pool): State<SqlitePool>) -> Json<serde_json::V
 }
 
 pub async fn create_project(
+    auth: crate::auth_middleware::AuthUser,
     State(pool): State<SqlitePool>,
     Json(body): Json<CreateAssignmentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
+    let faculty_id: String = sqlx::query_scalar("SELECT id FROM faculty_profiles WHERE user_id = ?")
+        .bind(&auth.user.id).fetch_one(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+    let deadline = chrono::NaiveDateTime::parse_from_str(&body.deadline, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(&body.deadline, "%Y-%m-%d %H:%M:%S"))
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
     sqlx::query("INSERT INTO projects (id, title, description, subject_id, class_id, faculty_id, deadline, attachments, is_cancelled, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)")
         .bind(&id).bind(&body.title).bind(&body.description).bind(&body.subject_id)
-        .bind(&body.class_id).bind("faculty1").bind(&body.deadline).bind(&body.attachments).bind(&now)
+        .bind(&body.class_id).bind(&faculty_id).bind(deadline.to_string()).bind(&body.attachments).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
     Ok(Json(json!({"id": id, "title": body.title})))
 }

@@ -3,9 +3,10 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
+use crate::auth_middleware::AuthUser;
 
 #[derive(Deserialize)]
 pub struct PrefsQuery {
@@ -13,41 +14,69 @@ pub struct PrefsQuery {
     pub in_app_enabled: Option<bool>,
 }
 
-pub async fn list(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    let rows = sqlx::query_as::<_, (String, String, String, String, bool, String)>(
-        "SELECT id, title, message, notification_type, is_read, created_at FROM notifications ORDER BY created_at DESC LIMIT 50"
+pub async fn list(auth: AuthUser, State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+    let rows = sqlx::query_as::<_, (String, String, String, String, i64, String)>(
+        "SELECT id, title, message, notification_type, is_read, created_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
     )
+    .bind(&auth.user.id)
     .fetch_all(&pool).await.unwrap_or_default();
     let result: Vec<serde_json::Value> = rows.iter().map(|r| json!({
-        "id": r.0, "title": r.1, "message": r.2, "type": r.3, "is_read": r.4, "created_at": r.5
+        "id": r.0, "title": r.1, "message": r.2, "type": r.3, "is_read": r.4 != 0, "created_at": r.5
     })).collect();
     Json(json!(result))
 }
 
-pub async fn unread_count(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE is_read = 0")
-        .fetch_one(&pool).await.unwrap_or(0);
+pub async fn unread_count(auth: AuthUser, State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0")
+        .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or(0);
     Json(json!({"count": count}))
 }
 
-pub async fn mark_read(State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
-    sqlx::query("UPDATE notifications SET is_read = 1 WHERE id = ?").bind(&id).execute(&pool).await.ok();
+pub async fn mark_read(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
+    sqlx::query("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?")
+        .bind(&id).bind(&auth.user.id).execute(&pool).await.ok();
     Json(json!({"id": id, "is_read": true}))
 }
 
-pub async fn mark_all_read(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    sqlx::query("UPDATE notifications SET is_read = 1").execute(&pool).await.ok();
+pub async fn mark_all_read(auth: AuthUser, State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+    sqlx::query("UPDATE notifications SET is_read = 1 WHERE user_id = ?")
+        .bind(&auth.user.id).execute(&pool).await.ok();
     Json(json!({"message": "All marked as read"}))
 }
 
-pub async fn get_prefs(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    Json(json!({"email_enabled": true, "in_app_enabled": true, "class_reminder_minutes": 5}))
+pub async fn get_prefs(auth: AuthUser, State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+    // Try to get existing prefs, or return defaults
+    let row = sqlx::query_as::<_, (i64, i64, i64)>(
+        "SELECT email_enabled, in_app_enabled, class_reminder_minutes FROM notification_preferences WHERE user_id = ?"
+    )
+    .bind(&auth.user.id)
+    .fetch_optional(&pool).await.unwrap_or(None);
+    match row {
+        Some(r) => Json(json!({"email_enabled": r.0 != 0, "in_app_enabled": r.1 != 0, "class_reminder_minutes": r.2})),
+        None => Json(json!({"email_enabled": true, "in_app_enabled": true, "class_reminder_minutes": 5})),
+    }
 }
 
-pub async fn update_prefs(State(pool): State<SqlitePool>, Json(_body): Json<serde_json::Value>) -> Json<serde_json::Value> {
+pub async fn update_prefs(auth: AuthUser, State(pool): State<SqlitePool>, Query(q): Query<PrefsQuery>) -> Json<serde_json::Value> {
+    // Upsert
+    let existing: Option<String> = sqlx::query_scalar("SELECT id FROM notification_preferences WHERE user_id = ?")
+        .bind(&auth.user.id).fetch_optional(&pool).await.unwrap_or(None);
+    if existing.is_none() {
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO notification_preferences (id, user_id, email_enabled, in_app_enabled, class_reminder_minutes, deadline_reminder_hours) VALUES (?, ?, 1, 1, 5, '24,12,1')")
+            .bind(&id).bind(&auth.user.id).execute(&pool).await.ok();
+    }
+    if let Some(v) = q.email_enabled {
+        sqlx::query("UPDATE notification_preferences SET email_enabled = ? WHERE user_id = ?")
+            .bind(v as i64).bind(&auth.user.id).execute(&pool).await.ok();
+    }
+    if let Some(v) = q.in_app_enabled {
+        sqlx::query("UPDATE notification_preferences SET in_app_enabled = ? WHERE user_id = ?")
+            .bind(v as i64).bind(&auth.user.id).execute(&pool).await.ok();
+    }
     Json(json!({"message": "Preferences updated"}))
 }
 
-pub async fn test_email(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+pub async fn test_email(auth: AuthUser, State(_pool): State<SqlitePool>) -> Json<serde_json::Value> {
     Json(json!({"status": "not_configured", "message": "SMTP not configured. Set SMTP env vars."}))
 }

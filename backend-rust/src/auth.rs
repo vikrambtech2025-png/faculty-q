@@ -29,7 +29,10 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
 }
 
 pub fn create_access_token(user_id: &str, roles: &[String]) -> Result<String, jsonwebtoken::errors::Error> {
-    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| "change-me".to_string());
+    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| {
+        tracing::warn!("SECRET_KEY not set, using default (NOT for production)");
+        "dev-secret-key-change-in-production".to_string()
+    });
     let exp = chrono::Utc::now().timestamp() as usize + 30 * 60;
     let claims = Claims {
         sub: user_id.to_string(),
@@ -41,7 +44,7 @@ pub fn create_access_token(user_id: &str, roles: &[String]) -> Result<String, js
 }
 
 pub fn create_refresh_token(user_id: &str) -> Result<String, jsonwebtoken::errors::Error> {
-    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| "change-me".to_string());
+    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| "dev-secret-key-change-in-production".to_string());
     let exp = chrono::Utc::now().timestamp() as usize + 7 * 24 * 3600;
     let claims = Claims {
         sub: user_id.to_string(),
@@ -53,7 +56,13 @@ pub fn create_refresh_token(user_id: &str) -> Result<String, jsonwebtoken::error
 }
 
 pub fn decode_token(token: &str) -> Option<Claims> {
-    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| "change-me".to_string());
+    let secret = env::var("SECRET_KEY").unwrap_or_else(|_| "dev-secret-key-change-in-production".to_string());
     let validation = Validation::default();
-    decode::<Claims>(token, &DecodingKey::from_secret(secret.as_bytes()), &validation).ok().map(|td| td.claims)
+    match decode::<Claims>(token, &DecodingKey::from_secret(secret.as_bytes()), &validation) {
+        Ok(td) => Some(td.claims),
+        Err(e) => {
+            tracing::error!("Token decode failed: {:?}", e);
+            None
+        }
+    }
 }

@@ -104,6 +104,61 @@ pub async fn refresh(
 
 use axum::http::HeaderMap;
 
+#[derive(Deserialize)]
+pub struct SetupBody {
+    pub email: String,
+    pub password: String,
+    pub first_name: String,
+    pub last_name: String,
+}
+
+pub async fn setup(
+    State(pool): State<SqlitePool>,
+    Json(body): Json<SetupBody>,
+) -> Result<Json<TokenResponse>, StatusCode> {
+    // Only works if no admin exists
+    let admin_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users u JOIN user_roles ur ON u.id = ur.user_id JOIN roles r ON ur.role_id = r.id WHERE r.name = 'admin'"
+    )
+    .fetch_one(&pool).await.unwrap_or(0);
+    if admin_count > 0 {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    use crate::auth::hash_password;
+    let user_id = uuid::Uuid::new_v4().to_string();
+    let password_hash = hash_password(&body.password).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let now = chrono::Utc::now().to_rfc3339();
+
+    sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
+        .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)
+        .bind(&now).bind(&now)
+        .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = 'admin'")
+        .fetch_one(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
+        .bind(&user_id).bind(&role_id).execute(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let roles = vec!["admin".to_string()];
+    let access = create_access_token(&user_id, &roles).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let refresh = create_refresh_token(&user_id).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(TokenResponse {
+        access_token: access,
+        refresh_token: refresh,
+        token_type: "bearer".to_string(),
+        user: UserResponse {
+            id: user_id,
+            email: body.email,
+            first_name: body.first_name,
+            last_name: body.last_name,
+            roles,
+            is_active: true,
+        },
+    }))
+}
+
 pub async fn me(
     State(pool): State<SqlitePool>,
     headers: HeaderMap,

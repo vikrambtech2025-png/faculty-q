@@ -6,7 +6,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
-use crate::models::{User, FacultyProfile, StudentProfile, Department};
+use crate::auth_middleware::AuthUser;
+use crate::models::{User, FacultyProfile, StudentProfile};
 
 #[derive(Deserialize)]
 pub struct CreateFacultyBody {
@@ -32,7 +33,11 @@ pub struct CreateStudentBody {
     pub semester_id: String,
 }
 
-pub async fn dashboard(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+pub async fn dashboard(
+    auth: AuthUser,
+    State(pool): State<SqlitePool>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     let total_faculty: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM faculty_profiles")
         .fetch_one(&pool).await.unwrap_or(0);
     let total_students: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM student_profiles")
@@ -45,50 +50,54 @@ pub async fn dashboard(State(pool): State<SqlitePool>) -> Json<serde_json::Value
         .fetch_one(&pool).await.unwrap_or(0);
     let pending_subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'")
         .fetch_one(&pool).await.unwrap_or(0);
-    Json(json!({
-        "total_faculty": total_faculty,
-        "total_students": total_students,
-        "total_users": total_users,
-        "active_timetables": active_timetables,
-        "total_assignments": total_assignments,
-        "pending_substitutions": pending_subs,
-        "recent_notifications": []
-    }))
+    Ok(Json(json!({
+        "total_faculty": total_faculty, "total_students": total_students, "total_users": total_users,
+        "active_timetables": active_timetables, "total_assignments": total_assignments,
+        "pending_substitutions": pending_subs, "recent_notifications": []
+    })))
 }
 
-pub async fn list_faculty(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+pub async fn list_faculty(
+    auth: AuthUser,
+    State(pool): State<SqlitePool>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     let rows = sqlx::query_as::<_, (String, String, String, String, String, String)>(
         "SELECT fp.id, fp.employee_id, u.first_name || ' ' || u.last_name, u.email, d.name, fp.designation
          FROM faculty_profiles fp
          JOIN users u ON fp.user_id = u.id
          JOIN departments d ON fp.department_id = d.id"
     )
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
+    .fetch_all(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let result: Vec<serde_json::Value> = rows.iter().map(|r| json!({
         "id": r.0, "employee_id": r.1, "name": r.2, "email": r.3,
         "department": r.4, "designation": r.5
     })).collect();
-    Json(json!(result))
+    Ok(Json(json!(result)))
 }
 
 pub async fn create_faculty(
+    auth: AuthUser,
     State(pool): State<SqlitePool>,
     Json(body): Json<CreateFacultyBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     use crate::auth::hash_password;
     let user_id = uuid::Uuid::new_v4().to_string();
     let faculty_id = uuid::Uuid::new_v4().to_string();
     let password_hash = hash_password(&body.password).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let now = chrono::Utc::now().to_rfc3339();
 
+    // Check duplicate email
+    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&body.email).fetch_optional(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if exists.is_some() { return Err(StatusCode::BAD_REQUEST); }
+
     sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
         .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)
         .bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    // Get faculty role id
     let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = 'faculty'")
         .fetch_one(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
@@ -104,29 +113,37 @@ pub async fn create_faculty(
     Ok(Json(json!({"id": faculty_id, "email": body.email, "name": format!("{} {}", body.first_name, body.last_name)})))
 }
 
-pub async fn list_students(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
+pub async fn list_students(
+    auth: AuthUser,
+    State(pool): State<SqlitePool>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     let rows = sqlx::query_as::<_, (String, String, String, String)>(
         "SELECT sp.id, sp.roll_number, u.first_name || ' ' || u.last_name, u.email
          FROM student_profiles sp JOIN users u ON sp.user_id = u.id"
     )
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
+    .fetch_all(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let result: Vec<serde_json::Value> = rows.iter().map(|r| json!({
         "id": r.0, "roll_number": r.1, "name": r.2, "email": r.3
     })).collect();
-    Json(json!(result))
+    Ok(Json(json!(result)))
 }
 
 pub async fn create_student(
+    auth: AuthUser,
     State(pool): State<SqlitePool>,
     Json(body): Json<CreateStudentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    auth.require_role("admin")?;
     use crate::auth::hash_password;
     let user_id = uuid::Uuid::new_v4().to_string();
     let student_id = uuid::Uuid::new_v4().to_string();
     let password_hash = hash_password(&body.password).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let now = chrono::Utc::now().to_rfc3339();
+
+    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&body.email).fetch_optional(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if exists.is_some() { return Err(StatusCode::BAD_REQUEST); }
 
     sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
         .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)

@@ -3,9 +3,10 @@ use axum::{
     http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
+use crate::auth_middleware::AuthUser;
 
 #[derive(Deserialize)]
 pub struct AvailableQuery {
@@ -14,6 +15,7 @@ pub struct AvailableQuery {
 }
 
 pub async fn available_faculty(
+    _auth: AuthUser,
     State(pool): State<SqlitePool>,
     Query(q): Query<AvailableQuery>,
 ) -> Json<serde_json::Value> {
@@ -39,10 +41,13 @@ pub async fn available_faculty(
     Json(json!(result))
 }
 
-pub async fn list(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    let rows = sqlx::query_as::<_, (String, String, String, String, String, String)>(
-        "SELECT s.id, s.status, s.substitution_date, 
-                u1.first_name || ' ' || u1.last_name, u2.first_name || ' ' || u2.last_name, s.timetable_entry_id
+pub async fn list(
+    _auth: AuthUser,
+    State(pool): State<SqlitePool>,
+) -> Json<serde_json::Value> {
+    let rows = sqlx::query_as::<_, (String, String, String, String, String)>(
+        "SELECT s.id, s.status, s.substitution_date,
+                u1.first_name || ' ' || u1.last_name, u2.first_name || ' ' || u2.last_name
          FROM substitutions s
          JOIN faculty_profiles fp1 ON s.original_faculty_id = fp1.id
          JOIN users u1 ON fp1.user_id = u1.id
@@ -53,8 +58,7 @@ pub async fn list(State(pool): State<SqlitePool>) -> Json<serde_json::Value> {
     .await
     .unwrap_or_default();
     let result: Vec<serde_json::Value> = rows.iter().map(|r| json!({
-        "id": r.0, "status": r.1, "date": r.2,
-        "original": r.3, "substitute": r.4, "entry_id": r.5
+        "id": r.0, "status": r.1, "date": r.2, "original": r.3, "substitute": r.4
     })).collect();
     Json(json!(result))
 }
@@ -68,6 +72,7 @@ pub struct CreateSub {
 }
 
 pub async fn create(
+    auth: AuthUser,
     State(pool): State<SqlitePool>,
     Json(body): Json<CreateSub>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -84,7 +89,6 @@ pub async fn create(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    // Get original faculty from timetable entry
     let original_faculty_id: String = sqlx::query_scalar(
         "SELECT t.faculty_id FROM timetable_entries te JOIN timetables t ON te.timetable_id = t.id WHERE te.id = ?"
     )
@@ -95,22 +99,24 @@ pub async fn create(
 
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
-    sqlx::query("INSERT INTO substitutions (id, timetable_entry_id, original_faculty_id, substitute_faculty_id, substitution_date, status, reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?)")
+    sqlx::query("INSERT INTO substitutions (id, timetable_entry_id, original_faculty_id, substitute_faculty_id, substitution_date, status, reason, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?)")
         .bind(&id).bind(&body.timetable_entry_id).bind(&original_faculty_id)
         .bind(&body.substitute_faculty_id).bind(&body.substitution_date)
-        .bind(&body.reason).bind(&now).bind(&now)
+        .bind(&body.reason).bind(&auth.user.id).bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
 
     Ok(Json(json!({"id": id, "status": "Pending"})))
 }
 
-pub async fn approve(State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
-    sqlx::query("UPDATE substitutions SET status = 'Approved', updated_at = ? WHERE id = ?")
-        .bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
+pub async fn approve(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
+    auth.require_role("admin").ok();
+    sqlx::query("UPDATE substitutions SET status = 'Approved', approved_by = ?, updated_at = ? WHERE id = ?")
+        .bind(&auth.user.id).bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
     Json(json!({"id": id, "status": "Approved"}))
 }
 
-pub async fn reject(State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
+pub async fn reject(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Json<serde_json::Value> {
+    auth.require_role("admin").ok();
     sqlx::query("UPDATE substitutions SET status = 'Rejected', updated_at = ? WHERE id = ?")
         .bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
     Json(json!({"id": id, "status": "Rejected"}))

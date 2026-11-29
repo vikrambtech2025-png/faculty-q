@@ -1,4 +1,5 @@
 mod auth;
+mod auth_middleware;
 mod db;
 mod email;
 mod handlers;
@@ -53,6 +54,7 @@ async fn main() {
         .route("/", get(|| async { "FACULTY Q API" }))
         .route("/health", get(health))
         // Auth
+        .route("/api/auth/setup", post(handlers::auth::setup))
         .route("/api/auth/login", post(handlers::auth::login))
         .route("/api/auth/refresh", post(handlers::auth::refresh))
         .route("/api/auth/me", get(handlers::auth::me))

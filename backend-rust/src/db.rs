@@ -21,8 +21,6 @@ pub async fn create_pool() -> Result<DbPool, sqlx::Error> {
 }
 
 pub async fn seed(pool: &DbPool) -> Result<(), sqlx::Error> {
-    use sqlx::Row;
-
     // Check if already seeded
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(pool)
@@ -35,7 +33,7 @@ pub async fn seed(pool: &DbPool) -> Result<(), sqlx::Error> {
 
     let now = chrono::Utc::now().to_rfc3339();
 
-    // Roles (INSERT OR IGNORE since migration may have already inserted them)
+    // Roles
     sqlx::query("INSERT OR IGNORE INTO roles (id, name) VALUES (?, ?)").bind("admin-role-id").bind("admin").execute(pool).await?;
     sqlx::query("INSERT OR IGNORE INTO roles (id, name) VALUES (?, ?)").bind("faculty-role-id").bind("faculty").execute(pool).await?;
     sqlx::query("INSERT OR IGNORE INTO roles (id, name) VALUES (?, ?)").bind("student-role-id").bind("student").execute(pool).await?;
@@ -81,46 +79,7 @@ pub async fn seed(pool: &DbPool) -> Result<(), sqlx::Error> {
             .execute(pool).await?;
     }
 
-    // Admin user
-    let admin_hash = crate::auth::hash_password("admin123").unwrap();
-    sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind("user-admin").bind("admin@facultyq.com").bind(&admin_hash).bind("Admin").bind("User")
-        .bind(1i64).bind(1i64).bind(&now).bind(&now)
-        .execute(pool).await?;
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)").bind("user-admin").bind("admin-role-id").execute(pool).await?;
-
-    // Faculty users
-    for (i, (fname, lname, emp)) in [("Alice", "Johnson", "FAC001"), ("Bob", "Smith", "FAC002")].iter().enumerate() {
-        let uid = format!("user-faculty{}", i + 1);
-        let fid = format!("faculty{}", i + 1);
-        let email = format!("faculty{}@facultyq.com", i + 1);
-        let hash = crate::auth::hash_password("faculty123").unwrap();
-        sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(&uid).bind(&email).bind(&hash).bind(fname).bind(lname)
-            .bind(1i64).bind(1i64).bind(&now).bind(&now)
-            .execute(pool).await?;
-        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(&uid).bind("faculty-role-id").execute(pool).await?;
-        sqlx::query("INSERT INTO faculty_profiles (id, user_id, employee_id, department_id, designation, qualification) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind(&fid).bind(&uid).bind(emp).bind("dept-cse").bind("Assistant Professor").bind("Ph.D")
-            .execute(pool).await?;
-    }
-
-    // Student users
-    for (i, (fname, lname, roll)) in [("Charlie", "Brown", "STU001"), ("Diana", "Prince", "STU002"), ("Evan", "Wright", "STU003")].iter().enumerate() {
-        let uid = format!("user-student{}", i + 1);
-        let sid = format!("student{}", i + 1);
-        let email = format!("student{}@facultyq.com", i + 1);
-        let hash = crate::auth::hash_password("student123").unwrap();
-        sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(&uid).bind(&email).bind(&hash).bind(fname).bind(lname)
-            .bind(1i64).bind(1i64).bind(&now).bind(&now)
-            .execute(pool).await?;
-        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)").bind(&uid).bind("student-role-id").execute(pool).await?;
-        sqlx::query("INSERT INTO student_profiles (id, user_id, roll_number, class_id, section_id, semester_id, enrollment_date) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            .bind(&sid).bind(&uid).bind(roll).bind("class-cse").bind("section-a").bind("sem-1").bind(&now)
-            .execute(pool).await?;
-    }
-
-    tracing::info!("Seed data created: admin@facultyq.com/admin123, faculty1@facultyq.com/faculty123, student1@facultyq.com/student123");
+    tracing::info!("Seed data: roles, department, academic year, semester, class, section, subjects, classrooms created");
+    tracing::info!("No demo users. Create admin account via API or seed script.");
     Ok(())
 }
