@@ -13,6 +13,6 @@ class StudentProfile(Base):
     class_id = Column(UUID(as_uuid=True), ForeignKey("classes.id"), nullable=False)
     section_id = Column(UUID(as_uuid=True), ForeignKey("sections.id"), nullable=False)
     semester_id = Column(UUID(as_uuid=True), ForeignKey("semesters.id"), nullable=False)
-    enrollment_date = Column(DateTime, default=datetime.utcnow)
+    enrollment_date = Column(DateTime, default=datetime.utcnow, nullable=False)
     user = relationship("User", back_populates="student_profile")
     section = relationship("Section", back_populates="student_profiles")

@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Enum
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Enum, Index, CheckConstraint
 from sqlalchemy.types import Uuid as UUID
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -14,6 +14,16 @@ class SubstitutionStatus(str, enum.Enum):
 
 class Substitution(Base):
     __tablename__ = "substitutions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('Pending', 'Approved', 'Rejected', 'Completed')",
+            name="ck_substitution_status",
+        ),
+        Index("ix_substitutions_timetable_entry_id", "timetable_entry_id"),
+        Index("ix_substitutions_original_faculty_id", "original_faculty_id"),
+        Index("ix_substitutions_substitute_faculty_id", "substitute_faculty_id"),
+        Index("ix_substitutions_date_status", "substitution_date", "status"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     timetable_entry_id = Column(UUID(as_uuid=True), ForeignKey("timetable_entries.id"), nullable=False)
     original_faculty_id = Column(UUID(as_uuid=True), ForeignKey("faculty_profiles.id"), nullable=False)

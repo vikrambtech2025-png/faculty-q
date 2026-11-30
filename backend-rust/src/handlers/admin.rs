@@ -1,13 +1,12 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::State,
     http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
 use crate::auth_middleware::AuthUser;
-use crate::models::{User, FacultyProfile, StudentProfile};
 
 #[derive(Deserialize)]
 pub struct CreateFacultyBody {
@@ -50,10 +49,17 @@ pub async fn dashboard(
         .fetch_one(&pool).await.unwrap_or(0);
     let pending_subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'")
         .fetch_one(&pool).await.unwrap_or(0);
+    let recent_rows = sqlx::query_as::<_, (String, String, String, i64, String)>(
+        "SELECT id, title, notification_type, is_read, created_at FROM notifications ORDER BY created_at DESC LIMIT 5"
+    )
+    .fetch_all(&pool).await.unwrap_or_default();
+    let recent_notifications: Vec<serde_json::Value> = recent_rows.iter().map(|r| json!({
+        "id": r.0, "title": r.1, "type": r.2, "is_read": r.3 != 0, "created_at": r.4
+    })).collect();
     Ok(Json(json!({
         "total_faculty": total_faculty, "total_students": total_students, "total_users": total_users,
         "active_timetables": active_timetables, "total_assignments": total_assignments,
-        "pending_substitutions": pending_subs, "recent_notifications": []
+        "pending_substitutions": pending_subs, "recent_notifications": recent_notifications
     })))
 }
 

@@ -36,7 +36,6 @@ pub async fn seed(pool: &DbPool) -> Result<(), sqlx::Error> {
         return Ok(());
     }
 
-    let now = chrono::Utc::now().to_rfc3339();
 
     // Roles
     sqlx::query("INSERT OR IGNORE INTO roles (id, name) VALUES (?, ?)").bind("admin-role-id").bind("admin").execute(pool).await?;

@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Date
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Date, UniqueConstraint, Index, CheckConstraint
 from sqlalchemy.types import Uuid as UUID
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -36,6 +36,13 @@ class Timetable(Base):
 
 class TimetableEntry(Base):
     __tablename__ = "timetable_entries"
+    __table_args__ = (
+        UniqueConstraint("timetable_id", "day_of_week", "period_number", name="uq_timetable_slot"),
+        CheckConstraint("day_of_week >= 0 AND day_of_week <= 5", name="ck_timetable_day_of_week"),
+        CheckConstraint("period_number > 0", name="ck_timetable_period_number"),
+        Index("ix_timetable_entries_timetable_id", "timetable_id"),
+        Index("ix_timetable_entries_classroom_slot", "classroom_id", "day_of_week", "period_number"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     timetable_id = Column(UUID(as_uuid=True), ForeignKey("timetables.id"), nullable=False)
     day_of_week = Column(Integer, nullable=False)  # 0=Monday

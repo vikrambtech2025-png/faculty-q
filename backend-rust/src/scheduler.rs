@@ -83,7 +83,6 @@ async fn check_upcoming_classes(pool: SqlitePool) {
 
             // Notify faculty
             if let Some(uid) = faculty_user_id {
-                let idempotency_key = format!("class_reminder_faculty_{}_{}", entry_id, chrono::Utc::now().date_naive());
                 // Check duplicate
                 let exists: Option<String> = sqlx::query_scalar(
                     "SELECT id FROM notifications WHERE user_id = ? AND reference_id = ? AND notification_type = 'class_reminder'"

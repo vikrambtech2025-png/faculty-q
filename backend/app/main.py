@@ -1,11 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from app.core.database import engine, Base
+from app.core.database import engine, Base, ensure_indexes, ensure_constraints
 from app.routers import auth, admin, timetable, substitution, assignment, notification, dashboard
 from app.services.scheduler import start_scheduler, stop_scheduler
 
 Base.metadata.create_all(bind=engine)
+ensure_indexes()
+ensure_constraints()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

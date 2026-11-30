@@ -5,8 +5,8 @@ use axum::{
 };
 use serde::Deserialize;
 use sqlx::SqlitePool;
-use crate::auth::{create_access_token, create_refresh_token, decode_token, hash_password, verify_password};
-use crate::models::{LoginRequest, TokenResponse, User, UserResponse};
+use crate::auth::{create_access_token, create_refresh_token, decode_token, verify_password};
+use crate::models::{TokenResponse, User, UserResponse};
 
 #[derive(Deserialize)]
 pub struct LoginBody {

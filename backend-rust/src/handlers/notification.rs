@@ -1,9 +1,8 @@
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
 use crate::auth_middleware::AuthUser;
@@ -78,5 +77,25 @@ pub async fn update_prefs(auth: AuthUser, State(pool): State<SqlitePool>, Query(
 }
 
 pub async fn test_email(auth: AuthUser, State(_pool): State<SqlitePool>) -> Json<serde_json::Value> {
-    Json(json!({"status": "not_configured", "message": "SMTP not configured. Set SMTP env vars."}))
+    let smtp_host = std::env::var("SMTP_HOST").unwrap_or_default();
+    if smtp_host.trim().is_empty() {
+        return Json(json!({
+            "status": "not_configured",
+            "message": "SMTP not configured. Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD env vars."
+        }));
+    }
+    let body = crate::email::html_wrapper(
+        "Test Email",
+        "<p>This is a test email from FACULTY Q. If you received this, email is configured correctly.</p>",
+    );
+    let success = crate::email::send_email(
+        &auth.user.email,
+        "FACULTY Q - Test Email",
+        &body,
+        true,
+    );
+    Json(json!({
+        "status": if success { "sent" } else { "failed" },
+        "message": if success { "Test email sent" } else { "Failed to send. Check SMTP credentials and logs." }
+    }))
 }

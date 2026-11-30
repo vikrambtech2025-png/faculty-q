@@ -52,6 +52,9 @@ flutter run -d <device_id>     # mobile
 ## API Docs
 Open http://localhost:8000/docs after starting the backend.
 
+## Data lifecycle and migrations
+Read [docs/DATA_LIFECYCLE_AND_MIGRATIONS.md](docs/DATA_LIFECYCLE_AND_MIGRATIONS.md) before changing the schema or deleting records. Soft-delete flags are used for user-facing records; hard deletes cascade only to dependent rows, and audit email logs are retained. Python applies idempotent indexes/integrity/cascade triggers at startup; Rust uses forward-only sqlx migrations. Never edit an already-applied migration.
+
 ## Timetable Period Timer
 The Timetable tab embeds the standalone Period Timer UI and behaviour:
 - Day chips (Mon-Sat) with editable period rows: name, AM/PM start/end time, subject and faculty
@@ -63,7 +66,7 @@ Use the AppBar **Week view** toggle to switch back to the original six-day timet
 
 ## Phase 1 (Foundation) — Complete
 - JWT auth with 3 roles (admin/faculty/student)
-- All 22 DB tables with proper relationships
+- All 24 DB tables with proper relationships and integrity indexes
 - Admin: create faculty/student, dashboard stats
 - Faculty: today's timetable view
 - Student: today's timetable view
@@ -71,7 +74,7 @@ Use the AppBar **Week view** toggle to switch back to the original six-day timet
 - Assignments: CRUD + student view
 - Substitutions: available faculty lookup, create, approve/reject
 - Docker Compose (Postgres + Redis + backend)
-- Seed data with demo accounts
+- Structure-only seed; no demo accounts
 
 ## Next Phases
 - Phase 2: Timetable upload (CSV/Excel), versioning, conflict detection

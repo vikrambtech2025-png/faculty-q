@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Enum
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, Integer, Text, Enum, Index, UniqueConstraint, CheckConstraint
 from sqlalchemy.types import Uuid as UUID
 from sqlalchemy.orm import relationship
 from datetime import datetime
@@ -28,6 +28,12 @@ class FacultyProfile(Base):
 
 class FacultyAvailability(Base):
     __tablename__ = "faculty_availability"
+    __table_args__ = (
+        UniqueConstraint("faculty_id", "day_of_week", "period_number", name="uq_faculty_availability_slot"),
+        CheckConstraint("day_of_week >= 0 AND day_of_week <= 6", name="ck_faculty_availability_day_of_week"),
+        CheckConstraint("period_number > 0", name="ck_faculty_availability_period_number"),
+        Index("ix_faculty_availability_faculty_id", "faculty_id"),
+    )
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     faculty_id = Column(UUID(as_uuid=True), ForeignKey("faculty_profiles.id"), nullable=False)
     day_of_week = Column(Integer, nullable=False)  # 0=Monday ... 6=Sunday
