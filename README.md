@@ -61,6 +61,7 @@ The Timetable tab embeds the standalone Period Timer UI and behaviour:
 - Bottom buttons **Edit Periods** (Save & Schedule / Cancel) and **Schedule Alarms**; local edits persist on-device, **Sync from server** re-imports the uploaded timetable
 - Weekly **buzzer** alarm at every class start plus a buzzer reminder 5 minutes before; empty timetable slots are skipped
 - First-run dialog requests exact-alarm access and asks you to disable battery optimization; alarms are local and work offline
+- Editing, **Sync from server**, and alarm scheduling are faculty-only; students and admins get a read-only timetable. Local edits are stored per signed-in account.
 
 Use the AppBar **Week view** toggle to switch back to the original six-day timetable grid.
 

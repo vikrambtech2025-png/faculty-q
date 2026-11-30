@@ -93,7 +93,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ))
           : _tab == 1
-              ? TimetableScreen(api: widget.api, email: widget.user['email']?.toString())
+              ? TimetableScreen(
+                  api: widget.api,
+                  role: widget.role,
+                  email: widget.user['email']?.toString(),
+                )
               : _tab == 2
                   ? AssignmentsScreen(api: widget.api, role: widget.role)
                   : SubstitutionScreen(api: widget.api),

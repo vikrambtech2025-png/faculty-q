@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/period_timer_schedule.dart';
 import '../services/api_service.dart';
 import '../services/alarm_service.dart';
+import '../services/timetable_alarm_planner.dart';
 import '../utils/responsive.dart';
 import '../widgets/time_picker.dart';
 import 'login_screen.dart';
@@ -14,19 +15,32 @@ import 'login_screen.dart';
 class TimetableScreen extends StatefulWidget {
   final ApiService api;
   final String? email;
+  final String role;
+  final AlarmService alarmService;
 
-  const TimetableScreen({super.key, required this.api, this.email});
+  TimetableScreen({
+    super.key,
+    required this.api,
+    required this.role,
+    this.email,
+    AlarmService? alarmService,
+  }) : alarmService = alarmService ?? AlarmService();
 
   @override
   State<TimetableScreen> createState() => _TimetableScreenState();
 }
 
 class _TimetableScreenState extends State<TimetableScreen> {
-  final _alarms = AlarmService();
+  AlarmService get _alarms => widget.alarmService;
 
-  static const _scheduleKey = '@facultyq_period_timer_schedule';
+  static const _legacyScheduleKey = '@facultyq_period_timer_schedule';
   static const _promptKey = '@facultyq_alarm_perm_prompted';
   static const List<String> dayNames = timerDays;
+
+  bool get canEditSchedule => TimetableAccess.canEdit(widget.role);
+
+  String get _scheduleKey =>
+      '@facultyq_period_timer_schedule:${widget.email ?? widget.role}';
 
   Map<String, dynamic> weekData = {};
   Schedule? _schedule;
@@ -65,20 +79,35 @@ class _TimetableScreenState extends State<TimetableScreen> {
           saved = null;
         }
       }
+      if (saved == null) {
+        // Migrate the pre-role global key once so a faculty member's existing
+        // edits are kept without exposing them to other accounts.
+        final legacy = prefs.getString(_legacyScheduleKey);
+        if (legacy != null && legacy.isNotEmpty) {
+          try {
+            saved = Schedule.fromJsonString(legacy);
+            await prefs.setString(_scheduleKey, legacy);
+          } catch (_) {
+            saved = null;
+          }
+        }
+      }
       final s = saved ?? Schedule.fromWeekData(weekData);
       await prefs.setString(_scheduleKey, s.toJsonString());
-      await _alarms.init();
+      if (canEditSchedule) await _alarms.init();
       if (mounted) {
         setState(() {
           _schedule = s;
-          status = 'Ready - edit periods and schedule alarms';
+          status = canEditSchedule
+              ? 'Ready - edit periods and schedule alarms'
+              : 'View only - only faculty accounts can edit and schedule';
         });
       }
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
     }
     if (mounted) setState(() => loading = false);
-    await _ensureAlarmPermissions();
+    if (canEditSchedule) await _ensureAlarmPermissions();
   }
 
   Future<void> _ensureAlarmPermissions() async {
@@ -116,7 +145,12 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   /// Re-fetch from the server and replace the local editable copy.
+  /// Faculty accounts only.
   Future<void> _syncFromServer() async {
+    if (!canEditSchedule) {
+      _readOnlyNotice();
+      return;
+    }
     setState(() => loading = true);
     try {
       weekData = await widget.api.getWeekTimetable();
@@ -143,6 +177,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   Future<void> _scheduleAll() async {
+    if (!canEditSchedule) {
+      _readOnlyNotice();
+      return;
+    }
     setState(() => saving = true);
     try {
       final count = await _alarms.scheduleTimerSchedule(currentSchedule);
@@ -173,6 +211,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   void _openEditor() {
+    if (!canEditSchedule) {
+      _readOnlyNotice();
+      return;
+    }
     final s = currentSchedule;
     editPeriods = s.periods
         .map((p) => PeriodEntry(period: p.period, time: p.time, name: p.name))
@@ -227,6 +269,10 @@ class _TimetableScreenState extends State<TimetableScreen> {
   }
 
   Future<void> _saveAndReschedule() async {
+    if (!canEditSchedule) {
+      _readOnlyNotice();
+      return;
+    }
     for (final p in editPeriods) {
       final parts = p.time.split('-');
       if (parts.length != 2) {
@@ -293,6 +339,13 @@ class _TimetableScreenState extends State<TimetableScreen> {
     }
   }
 
+  void _readOnlyNotice() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Only faculty accounts can edit or schedule the timetable'),
+    ));
+  }
+
   void _alert(String title, String message) {
     showDialog(
       context: context,
@@ -332,8 +385,8 @@ class _TimetableScreenState extends State<TimetableScreen> {
       actions: [
         IconButton(
           icon: const Icon(Icons.refresh),
-          tooltip: 'Sync from server',
-          onPressed: _syncFromServer,
+          tooltip: canEditSchedule ? 'Sync from server' : 'Faculty only',
+          onPressed: canEditSchedule ? _syncFromServer : null,
         ),
         IconButton(
           icon: Icon(showWeekView ? Icons.timer : Icons.view_week),
@@ -553,20 +606,29 @@ class _TimetableScreenState extends State<TimetableScreen> {
                       offset: Offset(0, -2))
                 ],
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _bottomBtn(
-                        'Edit Periods', 'Change times & names', _openEditor),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _bottomBtn('Schedule Alarms', 'Set buzzer alarms',
-                        _scheduleAll,
-                        disabled: saving),
-                  ),
-                ],
-              ),
+              child: canEditSchedule
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: _bottomBtn(
+                              'Edit Periods', 'Change times & names', _openEditor),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _bottomBtn('Schedule Alarms', 'Set buzzer alarms',
+                              _scheduleAll,
+                              disabled: saving),
+                        ),
+                      ],
+                    )
+                  : const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Text(
+                        'View only - faculty accounts can edit periods and schedule alarms',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -820,13 +882,18 @@ class _TimetableScreenState extends State<TimetableScreen> {
           padding: const EdgeInsets.all(8),
           child: Row(
             children: [
-              ElevatedButton(
-                onPressed: _scheduleAll,
-                child: const Text('Schedule Alarms'),
-              ),
+              if (canEditSchedule)
+                ElevatedButton(
+                  onPressed: _scheduleAll,
+                  child: const Text('Schedule Alarms'),
+                ),
               const SizedBox(width: 12),
-              Text('Scheduled: $scheduledCount',
-                  style: const TextStyle(color: Colors.grey)),
+              Text(
+                canEditSchedule
+                    ? 'Scheduled: $scheduledCount'
+                    : 'View only - faculty accounts can schedule alarms',
+                style: const TextStyle(color: Colors.grey),
+              ),
             ],
           ),
         ),
