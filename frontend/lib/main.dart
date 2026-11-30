@@ -16,7 +16,7 @@ class FacultyQApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1E3A5F)),
       ),
-      home: const LoginScreen(),
+      home: LoginScreen(),
     );
   }
 }

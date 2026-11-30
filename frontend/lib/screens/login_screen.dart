@@ -4,13 +4,16 @@ import '../services/api_service.dart';
 import 'dashboard_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  final ApiService api;
+
+  LoginScreen({super.key, ApiService? api}) : api = api ?? ApiService();
+
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _api = ApiService();
+  ApiService get _api => widget.api;
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _loading = false;

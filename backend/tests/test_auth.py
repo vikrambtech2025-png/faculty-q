@@ -7,6 +7,18 @@ def test_login_invalid(client):
     r = client.post("/api/auth/login", json={"email": "admin@facultyq.com", "password": "wrong"})
     assert r.status_code == 401
 
+
+def test_login_unknown_email(client):
+    r = client.post("/api/auth/login", json={"email": "nobody@facultyq.com", "password": "anything"})
+    assert r.status_code == 401
+
+
+def test_login_faculty_and_student(client, faculty_token, student_token):
+    for token, expected_role in [(faculty_token, "faculty"), (student_token, "student")]:
+        r = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+        assert r.status_code == 200
+        assert expected_role in r.json()["roles"]
+
 def test_me(client, admin_token):
     r = client.get("/api/auth/me", headers={"Authorization": f"Bearer {admin_token}"})
     assert r.status_code == 200

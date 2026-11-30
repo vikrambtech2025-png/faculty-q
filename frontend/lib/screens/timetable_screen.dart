@@ -207,7 +207,7 @@ class _TimetableScreenState extends State<TimetableScreen> {
     await widget.api.clearToken();
     if (!mounted) return;
     Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+        context, MaterialPageRoute(builder: (_) => LoginScreen()));
   }
 
   void _openEditor() {
