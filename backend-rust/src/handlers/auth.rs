@@ -4,7 +4,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use sqlx::SqlitePool;
+use crate::db::{DbPool, rewrite_placeholders};
 use crate::auth::{create_access_token, create_refresh_token, decode_token, verify_password};
 use crate::models::{TokenResponse, User, UserResponse};
 
@@ -15,23 +15,23 @@ pub struct LoginBody {
 }
 
 pub async fn login(
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<LoginBody>,
 ) -> Result<Json<TokenResponse>, StatusCode> {
-    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE email = ?")
+    let user = sqlx::query_as::<_, User>(&rewrite_placeholders("SELECT * FROM users WHERE email = ?"))
         .bind(&body.email)
         .fetch_optional(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let user = user.ok_or(StatusCode::UNAUTHORIZED)?;
-    if !user.is_active { return Err(StatusCode::FORBIDDEN); }
+    if user.is_active == 0 { return Err(StatusCode::FORBIDDEN); }
     if !verify_password(&body.password, &user.password_hash) { return Err(StatusCode::UNAUTHORIZED); }
 
     // Get roles
-    let roles: Vec<String> = sqlx::query_scalar(
+    let roles: Vec<String> = sqlx::query_scalar(&rewrite_placeholders(
         "SELECT r.name FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?"
-    )
+    ))
     .bind(&user.id)
     .fetch_all(&pool)
     .await
@@ -50,7 +50,7 @@ pub async fn login(
             first_name: user.first_name,
             last_name: user.last_name,
             roles,
-            is_active: user.is_active,
+            is_active: user.is_active != 0,
         },
     }))
 }
@@ -61,24 +61,24 @@ pub struct RefreshBody {
 }
 
 pub async fn refresh(
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<RefreshBody>,
 ) -> Result<Json<TokenResponse>, StatusCode> {
     let claims = decode_token(&body.refresh_token).ok_or(StatusCode::UNAUTHORIZED)?;
     if claims.token_type != "refresh" { return Err(StatusCode::UNAUTHORIZED); }
 
-    let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = ?")
+    let user = sqlx::query_as::<_, User>(&rewrite_placeholders("SELECT * FROM users WHERE id = ?"))
         .bind(&claims.sub)
         .fetch_optional(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    if !user.is_active { return Err(StatusCode::FORBIDDEN); }
+    if user.is_active == 0 { return Err(StatusCode::FORBIDDEN); }
 
-    let roles: Vec<String> = sqlx::query_scalar(
+    let roles: Vec<String> = sqlx::query_scalar(&rewrite_placeholders(
         "SELECT r.name FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?"
-    )
+    ))
     .bind(&user.id)
     .fetch_all(&pool)
     .await
@@ -97,7 +97,7 @@ pub async fn refresh(
             first_name: user.first_name,
             last_name: user.last_name,
             roles,
-            is_active: user.is_active,
+            is_active: user.is_active != 0,
         },
     }))
 }
@@ -113,7 +113,7 @@ pub struct SetupBody {
 }
 
 pub async fn setup(
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<SetupBody>,
 ) -> Result<Json<TokenResponse>, StatusCode> {
     // Only works if no admin exists
@@ -130,14 +130,14 @@ pub async fn setup(
     let password_hash = hash_password(&body.password).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let now = chrono::Utc::now().to_rfc3339();
 
-    sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, TRUE, TRUE, ?, ?)"))
         .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)
         .bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = 'admin'")
+    let role_id: String = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM roles WHERE name = 'admin'"))
         .fetch_one(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)"))
         .bind(&user_id).bind(&role_id).execute(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let roles = vec!["admin".to_string()];
@@ -160,7 +160,7 @@ pub async fn setup(
 }
 
 pub async fn me(
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     headers: HeaderMap,
 ) -> Result<Json<UserResponse>, StatusCode> {
     let auth_header = headers.get("authorization")
@@ -171,18 +171,18 @@ pub async fn me(
     let claims = crate::auth::decode_token(token).ok_or(StatusCode::UNAUTHORIZED)?;
     if claims.token_type != "access" { return Err(StatusCode::UNAUTHORIZED); }
 
-    let user = sqlx::query_as::<_, crate::models::User>("SELECT * FROM users WHERE id = ?")
+    let user = sqlx::query_as::<_, crate::models::User>(&rewrite_placeholders("SELECT * FROM users WHERE id = ?"))
         .bind(&claims.sub)
         .fetch_optional(&pool)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    if !user.is_active { return Err(StatusCode::FORBIDDEN); }
+    if user.is_active == 0 { return Err(StatusCode::FORBIDDEN); }
 
-    let roles: Vec<String> = sqlx::query_scalar(
+    let roles: Vec<String> = sqlx::query_scalar(&rewrite_placeholders(
         "SELECT r.name FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?"
-    )
+    ))
     .bind(&user.id)
     .fetch_all(&pool)
     .await
@@ -194,6 +194,6 @@ pub async fn me(
         first_name: user.first_name,
         last_name: user.last_name,
         roles,
-        is_active: user.is_active,
+        is_active: user.is_active != 0,
     }))
 }

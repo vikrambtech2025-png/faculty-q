@@ -5,18 +5,18 @@ use axum::{
 };
 use chrono::Datelike;
 use serde_json::json;
-use sqlx::SqlitePool;
+use crate::db::{DbPool, rewrite_placeholders};
 
 use crate::auth_middleware::AuthUser;
 
-pub async fn admin(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn admin(auth: AuthUser, State(pool): State<DbPool>) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
-    let total_faculty: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM faculty_profiles").fetch_one(&pool).await.unwrap_or(0);
-    let total_students: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM student_profiles").fetch_one(&pool).await.unwrap_or(0);
-    let total_users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users").fetch_one(&pool).await.unwrap_or(0);
-    let active_timetables: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM timetables WHERE is_active = 1").fetch_one(&pool).await.unwrap_or(0);
-    let total_assignments: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assignments WHERE is_cancelled = 0").fetch_one(&pool).await.unwrap_or(0);
-    let pending_subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'").fetch_one(&pool).await.unwrap_or(0);
+    let total_faculty: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM faculty_profiles")).fetch_one(&pool).await.unwrap_or(0);
+    let total_students: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM student_profiles")).fetch_one(&pool).await.unwrap_or(0);
+    let total_users: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM users")).fetch_one(&pool).await.unwrap_or(0);
+    let active_timetables: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM timetables WHERE is_active = TRUE")).fetch_one(&pool).await.unwrap_or(0);
+    let total_assignments: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM assignments WHERE is_cancelled = FALSE")).fetch_one(&pool).await.unwrap_or(0);
+    let pending_subs: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'")).fetch_one(&pool).await.unwrap_or(0);
     let recent_rows = sqlx::query_as::<_, (String, String, String, i64, String)>(
         "SELECT id, title, notification_type, is_read, created_at FROM notifications ORDER BY created_at DESC LIMIT 5"
     )
@@ -31,15 +31,15 @@ pub async fn admin(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<Jso
     })))
 }
 
-pub async fn faculty(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn faculty(auth: AuthUser, State(pool): State<DbPool>) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("faculty")?;
-    let faculty_id: String = sqlx::query_scalar("SELECT id FROM faculty_profiles WHERE user_id = ?")
+    let faculty_id: String = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM faculty_profiles WHERE user_id = ?"))
         .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or_default();
-    let active_assignments: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assignments WHERE is_cancelled = 0 AND faculty_id = ?")
+    let active_assignments: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM assignments WHERE is_cancelled = FALSE AND faculty_id = ?"))
         .bind(&faculty_id).fetch_one(&pool).await.unwrap_or(0);
-    let pending_subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending' AND original_faculty_id = ?")
+    let pending_subs: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending' AND original_faculty_id = ?"))
         .bind(&faculty_id).fetch_one(&pool).await.unwrap_or(0);
-    let unread: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0")
+    let unread: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = FALSE"))
         .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or(0);
     // Today's classes
     let day_of_week = chrono::Utc::now().weekday().num_days_from_monday() as i32;
@@ -66,9 +66,9 @@ pub async fn faculty(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<J
     })))
 }
 
-pub async fn student(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn student(auth: AuthUser, State(pool): State<DbPool>) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("student")?;
-    let roll_number: String = sqlx::query_scalar("SELECT roll_number FROM student_profiles WHERE user_id = ?")
+    let roll_number: String = sqlx::query_scalar(&rewrite_placeholders("SELECT roll_number FROM student_profiles WHERE user_id = ?"))
         .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or_default();
     let pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM assignments a
@@ -78,7 +78,7 @@ pub async fn student(auth: AuthUser, State(pool): State<SqlitePool>) -> Result<J
     )
     .bind(&auth.user.id).bind(&auth.user.id)
     .fetch_one(&pool).await.unwrap_or(0);
-    let unread: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0")
+    let unread: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = FALSE"))
         .bind(&auth.user.id).fetch_one(&pool).await.unwrap_or(0);
     // Today's classes
     let day_of_week = chrono::Utc::now().weekday().num_days_from_monday() as i32;

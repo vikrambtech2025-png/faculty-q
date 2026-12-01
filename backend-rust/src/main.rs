@@ -46,10 +46,7 @@ async fn main() {
     let pool = db::create_pool().await.expect("Failed to create DB pool");
 
     // Run migrations
-    sqlx::migrate!("./migrations")
-        .run(&pool)
-        .await
-        .expect("Failed to run migrations");
+    db::migrate(&pool).await.expect("Failed to run migrations");
 
     // Seed data
     db::seed(&pool).await.expect("Failed to seed data");

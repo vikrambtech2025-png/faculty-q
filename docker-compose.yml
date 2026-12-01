@@ -12,7 +12,13 @@ services:
       # SQLite is the database engine used by the Rust backend (see src/db.rs).
       - fqdata:/data
     environment:
-      DATABASE_URL: sqlite:///data/facultyq.db
+      # SQLite default; set DATABASE_URL=postgres://... for PostgreSQL scale deployment
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/facultyq.db}
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
+      DB_MIN_CONNECTIONS: ${DB_MIN_CONNECTIONS:-2}
+      DB_ACQUIRE_TIMEOUT_SECS: ${DB_ACQUIRE_TIMEOUT_SECS:-5}
+      DB_IDLE_TIMEOUT_SECS: ${DB_IDLE_TIMEOUT_SECS:-300}
+      DB_MAX_LIFETIME_SECS: ${DB_MAX_LIFETIME_SECS:-1800}
       REDIS_URL: redis://redis:6379/0
       # Required: generate with `openssl rand -hex 32` and pass via your shell/.env
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY before starting (openssl rand -hex 32)}

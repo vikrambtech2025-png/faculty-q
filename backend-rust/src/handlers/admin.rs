@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::SqlitePool;
+use crate::db::{DbPool, rewrite_placeholders};
 use crate::auth_middleware::AuthUser;
 
 #[derive(Deserialize)]
@@ -34,20 +34,20 @@ pub struct CreateStudentBody {
 
 pub async fn dashboard(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
-    let total_faculty: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM faculty_profiles")
+    let total_faculty: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM faculty_profiles"))
         .fetch_one(&pool).await.unwrap_or(0);
-    let total_students: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM student_profiles")
+    let total_students: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM student_profiles"))
         .fetch_one(&pool).await.unwrap_or(0);
-    let total_users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+    let total_users: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM users"))
         .fetch_one(&pool).await.unwrap_or(0);
-    let active_timetables: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM timetables WHERE is_active = 1")
+    let active_timetables: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM timetables WHERE is_active = TRUE"))
         .fetch_one(&pool).await.unwrap_or(0);
-    let total_assignments: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM assignments WHERE is_cancelled = 0")
+    let total_assignments: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM assignments WHERE is_cancelled = FALSE"))
         .fetch_one(&pool).await.unwrap_or(0);
-    let pending_subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'")
+    let pending_subs: i64 = sqlx::query_scalar(&rewrite_placeholders("SELECT COUNT(*) FROM substitutions WHERE status = 'Pending'"))
         .fetch_one(&pool).await.unwrap_or(0);
     let recent_rows = sqlx::query_as::<_, (String, String, String, i64, String)>(
         "SELECT id, title, notification_type, is_read, created_at FROM notifications ORDER BY created_at DESC LIMIT 5"
@@ -65,7 +65,7 @@ pub async fn dashboard(
 
 pub async fn list_faculty(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
     let rows = sqlx::query_as::<_, (String, String, String, String, String, String)>(
@@ -84,7 +84,7 @@ pub async fn list_faculty(
 
 pub async fn create_faculty(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<CreateFacultyBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
@@ -95,23 +95,23 @@ pub async fn create_faculty(
     let now = chrono::Utc::now().to_rfc3339();
 
     // Check duplicate email
-    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+    let exists: Option<String> = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM users WHERE email = ?"))
         .bind(&body.email).fetch_optional(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if exists.is_some() { return Err(StatusCode::BAD_REQUEST); }
 
-    sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, TRUE, TRUE, ?, ?)"))
         .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)
         .bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = 'faculty'")
+    let role_id: String = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM roles WHERE name = 'faculty'"))
         .fetch_one(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)"))
         .bind(&user_id).bind(&role_id).execute(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let designation = body.designation.unwrap_or_else(|| "Assistant Professor".to_string());
     let qualification = body.qualification.unwrap_or_default();
-    sqlx::query("INSERT INTO faculty_profiles (id, user_id, employee_id, department_id, designation, qualification) VALUES (?, ?, ?, ?, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO faculty_profiles (id, user_id, employee_id, department_id, designation, qualification) VALUES (?, ?, ?, ?, ?, ?)"))
         .bind(&faculty_id).bind(&user_id).bind(&body.employee_id).bind(&body.department_id)
         .bind(&designation).bind(&qualification)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -121,7 +121,7 @@ pub async fn create_faculty(
 
 pub async fn list_students(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
     let rows = sqlx::query_as::<_, (String, String, String, String)>(
@@ -137,7 +137,7 @@ pub async fn list_students(
 
 pub async fn create_student(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<CreateStudentBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
@@ -147,21 +147,21 @@ pub async fn create_student(
     let password_hash = hash_password(&body.password).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let now = chrono::Utc::now().to_rfc3339();
 
-    let exists: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+    let exists: Option<String> = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM users WHERE email = ?"))
         .bind(&body.email).fetch_optional(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if exists.is_some() { return Err(StatusCode::BAD_REQUEST); }
 
-    sqlx::query("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO users (id, email, password_hash, first_name, last_name, is_active, is_verified, created_at, updated_at) VALUES (?, ?, ?, ?, ?, TRUE, TRUE, ?, ?)"))
         .bind(&user_id).bind(&body.email).bind(&password_hash).bind(&body.first_name).bind(&body.last_name)
         .bind(&now).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;
 
-    let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = 'student'")
+    let role_id: String = sqlx::query_scalar(&rewrite_placeholders("SELECT id FROM roles WHERE name = 'student'"))
         .fetch_one(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)"))
         .bind(&user_id).bind(&role_id).execute(&pool).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    sqlx::query("INSERT INTO student_profiles (id, user_id, roll_number, class_id, section_id, semester_id, enrollment_date) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO student_profiles (id, user_id, roll_number, class_id, section_id, semester_id, enrollment_date) VALUES (?, ?, ?, ?, ?, ?, ?)"))
         .bind(&student_id).bind(&user_id).bind(&body.roll_number).bind(&body.class_id)
         .bind(&body.section_id).bind(&body.semester_id).bind(&now)
         .execute(&pool).await.map_err(|_| StatusCode::BAD_REQUEST)?;

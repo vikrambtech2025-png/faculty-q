@@ -5,7 +5,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::SqlitePool;
+use crate::db::{DbPool, rewrite_placeholders};
 use crate::auth_middleware::AuthUser;
 
 #[derive(Deserialize)]
@@ -16,7 +16,7 @@ pub struct AvailableQuery {
 
 pub async fn available_faculty(
     _auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Query(q): Query<AvailableQuery>,
 ) -> Json<serde_json::Value> {
     let rows = sqlx::query_as::<_, (String, String, String, String)>(
@@ -43,7 +43,7 @@ pub async fn available_faculty(
 
 pub async fn list(
     _auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
 ) -> Json<serde_json::Value> {
     let rows = sqlx::query_as::<_, (String, String, String, String, String)>(
         "SELECT s.id, s.status, s.substitution_date,
@@ -73,7 +73,7 @@ pub struct CreateSub {
 
 pub async fn create(
     auth: AuthUser,
-    State(pool): State<SqlitePool>,
+    State(pool): State<DbPool>,
     Json(body): Json<CreateSub>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Check for duplicate
@@ -99,7 +99,7 @@ pub async fn create(
 
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
-    sqlx::query("INSERT INTO substitutions (id, timetable_entry_id, original_faculty_id, substitute_faculty_id, substitution_date, status, reason, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?)")
+    sqlx::query(&rewrite_placeholders("INSERT INTO substitutions (id, timetable_entry_id, original_faculty_id, substitute_faculty_id, substitution_date, status, reason, requested_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?, ?, ?)"))
         .bind(&id).bind(&body.timetable_entry_id).bind(&original_faculty_id)
         .bind(&body.substitute_faculty_id).bind(&body.substitution_date)
         .bind(&body.reason).bind(&auth.user.id).bind(&now).bind(&now)
@@ -108,16 +108,16 @@ pub async fn create(
     Ok(Json(json!({"id": id, "status": "Pending"})))
 }
 
-pub async fn approve(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn approve(auth: AuthUser, State(pool): State<DbPool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
-    sqlx::query("UPDATE substitutions SET status = 'Approved', approved_by = ?, updated_at = ? WHERE id = ?")
+    sqlx::query(&rewrite_placeholders("UPDATE substitutions SET status = 'Approved', approved_by = ?, updated_at = ? WHERE id = ?"))
         .bind(&auth.user.id).bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
     Ok(Json(json!({"id": id, "status": "Approved"})))
 }
 
-pub async fn reject(auth: AuthUser, State(pool): State<SqlitePool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
+pub async fn reject(auth: AuthUser, State(pool): State<DbPool>, Path(id): Path<String>) -> Result<Json<serde_json::Value>, StatusCode> {
     auth.require_role("admin")?;
-    sqlx::query("UPDATE substitutions SET status = 'Rejected', updated_at = ? WHERE id = ?")
+    sqlx::query(&rewrite_placeholders("UPDATE substitutions SET status = 'Rejected', updated_at = ? WHERE id = ?"))
         .bind(chrono::Utc::now().to_rfc3339()).bind(&id).execute(&pool).await.ok();
     Ok(Json(json!({"id": id, "status": "Rejected"})))
 }

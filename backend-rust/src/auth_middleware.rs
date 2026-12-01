@@ -2,7 +2,7 @@ use axum::{
     extract::FromRequestParts,
     http::{request::Parts, StatusCode},
 };
-use sqlx::SqlitePool;
+use crate::db::{rewrite_placeholders, DbPool};
 use crate::auth::decode_token;
 use crate::models::User;
 
@@ -12,10 +12,10 @@ pub struct AuthUser {
     pub roles: Vec<String>,
 }
 
-impl FromRequestParts<SqlitePool> for AuthUser {
+impl FromRequestParts<DbPool> for AuthUser {
     type Rejection = StatusCode;
 
-    async fn from_request_parts(parts: &mut Parts, state: &SqlitePool) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(parts: &mut Parts, state: &DbPool) -> Result<Self, Self::Rejection> {
         let auth_header = parts.headers.get("authorization")
             .and_then(|v| v.to_str().ok())
             .ok_or(StatusCode::UNAUTHORIZED)?;
@@ -26,20 +26,18 @@ impl FromRequestParts<SqlitePool> for AuthUser {
             return Err(StatusCode::UNAUTHORIZED);
         }
 
-        let user = sqlx::query_as::<_, User>("SELECT * FROM users WHERE id = ?")
+        let user = sqlx::query_as::<_, User>(&rewrite_placeholders("SELECT * FROM users WHERE id = ?"))
             .bind(&claims.sub)
             .fetch_optional(state)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
             .ok_or(StatusCode::UNAUTHORIZED)?;
 
-        if !user.is_active {
+        if user.is_active == 0 {
             return Err(StatusCode::FORBIDDEN);
         }
 
-        let roles: Vec<String> = sqlx::query_scalar(
-            "SELECT r.name FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?"
-        )
+        let roles: Vec<String> = sqlx::query_scalar(&rewrite_placeholders("SELECT r.name FROM roles r JOIN user_roles ur ON r.id = ur.role_id WHERE ur.user_id = ?"))
         .bind(&user.id)
         .fetch_all(state)
         .await

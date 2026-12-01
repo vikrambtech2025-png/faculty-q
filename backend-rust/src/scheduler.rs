@@ -1,8 +1,8 @@
-use sqlx::SqlitePool;
+use crate::db::{DbPool, rewrite_placeholders};
 use tokio_cron_scheduler::{Job, JobScheduler};
 use chrono::{Datelike, Utc};
 
-pub async fn start(pool: SqlitePool) {
+pub async fn start(pool: DbPool) {
     let mut sched = JobScheduler::new();
 
     // 5-min-before-class reminder: runs every minute
@@ -35,7 +35,7 @@ pub async fn start(pool: SqlitePool) {
     tracing::info!("Scheduler started (class reminders every 1min, deadline reminders every 15min)");
 }
 
-async fn check_upcoming_classes(pool: SqlitePool) {
+async fn check_upcoming_classes(pool: DbPool) {
     let now = Utc::now();
     let target = now + chrono::Duration::minutes(5);
     let target_time = target.format("%H:%M").to_string();
@@ -92,7 +92,7 @@ async fn check_upcoming_classes(pool: SqlitePool) {
                 if exists.is_none() {
                     let notif_id = uuid::Uuid::new_v4().to_string();
                     let now = chrono::Utc::now().to_rfc3339();
-                    sqlx::query("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'class_reminder', ?, 0, ?)")
+                    sqlx::query(&rewrite_placeholders("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'class_reminder', ?, 0, ?)"))
                         .bind(&notif_id).bind(&uid).bind(&title).bind(&message).bind(&entry_id).bind(&now)
                         .execute(&pool).await.ok();
                 }
@@ -116,7 +116,7 @@ async fn check_upcoming_classes(pool: SqlitePool) {
                 if exists.is_none() {
                     let notif_id = uuid::Uuid::new_v4().to_string();
                     let now = chrono::Utc::now().to_rfc3339();
-                    sqlx::query("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'class_reminder', ?, 0, ?)")
+                    sqlx::query(&rewrite_placeholders("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'class_reminder', ?, 0, ?)"))
                         .bind(&notif_id).bind(&sid).bind(&title).bind(&message).bind(&entry_id).bind(&now)
                         .execute(&pool).await.ok();
                 }
@@ -126,21 +126,21 @@ async fn check_upcoming_classes(pool: SqlitePool) {
     }
 }
 
-async fn check_assignment_deadlines(pool: SqlitePool) {
+async fn check_assignment_deadlines(pool: DbPool) {
     let now = Utc::now();
-    let assignments: Vec<(String, String, String, String, String, chrono::NaiveDateTime)> = sqlx::query_as(
-        "SELECT a.id, a.title, s.name, u.first_name || ' ' || u.last_name, a.deadline, a.faculty_id
+    let assignments: Vec<(String, String, String, String, String, String, String)> = sqlx::query_as(&rewrite_placeholders(
+        "SELECT a.id, a.title, s.name, u.first_name || ' ' || u.last_name, a.deadline, a.faculty_id, ''
          FROM assignments a
          JOIN subjects s ON a.subject_id = s.id
          JOIN faculty_profiles fp ON a.faculty_id = fp.id
          JOIN users u ON fp.user_id = u.id
          WHERE a.is_cancelled = 0"
-    )
+    ))
     .fetch_all(&pool)
     .await
     .unwrap_or_default();
 
-    for (aid, title, subject_name, faculty_name, deadline_str, _faculty_id) in assignments {
+    for (aid, title, subject_name, faculty_name, deadline_str, _faculty_id, _) in assignments {
         if let Ok(deadline) = chrono::NaiveDateTime::parse_from_str(&deadline_str, "%Y-%m-%d %H:%M:%S") {
             for hours_before in [24i64, 12, 1] {
                 let reminder_time = deadline - chrono::Duration::hours(hours_before);
@@ -171,7 +171,7 @@ async fn check_assignment_deadlines(pool: SqlitePool) {
                             );
                             let notif_id = uuid::Uuid::new_v4().to_string();
                             let now_str = chrono::Utc::now().to_rfc3339();
-                            sqlx::query("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'assignment_deadline', ?, 0, ?)")
+                            sqlx::query(&rewrite_placeholders("INSERT INTO notifications (id, user_id, title, message, notification_type, reference_id, is_read, created_at) VALUES (?, ?, ?, ?, 'assignment_deadline', ?, 0, ?)"))
                                 .bind(&notif_id).bind(&sid)
                                 .bind(format!("Deadline Reminder: {}", title))
                                 .bind(&msg).bind(&aid).bind(&now_str)
